@@ -1,4 +1,4 @@
-const fmt=n=>n<0.00001?n.toPrecision(4):n<.1?n.toFixed(5):n<1?n.toFixed(4):n.toFixed(2);
+const fmt=n=>n<0.00001?n.toPrecision(4):n<.1?n.toFixed(5):n<1?n.toFixed(5):n<10?n.toFixed(4):n<1000?n.toFixed(3):n.toPrecision(5);
 const pad=n=>String(n).padStart(2,"0");
 const at=(ms,span)=>{
  const d=new Date(ms);
@@ -56,7 +56,7 @@ export function draw(el,points,limit,span,demo) {
  if(showLimit){s+=line(x0,y(limit),x1,y(limit),"#dfa450","6 5");if(Math.abs(y(limit)-y(last))>21)s+=tag(limit,"#3b3022","#ffc46a")}
  s+=line(x0,y(last),x1,y(last),"#359580","2 5")+tag(last,"#48e3b6","#08291f");
  s+='<circle cx="'+x(values.length-1)+'" cy="'+y(last)+'" r="8" fill="#44dbad30"/><circle cx="'+x(values.length-1)+'" cy="'+y(last)+'" r="3.8" fill="#5affc8"/>';
- if(!demo&&points.length<2)s+=label((x1-x0)/2,bottom-15,"连接后按区块记录行情","#9cafbf","middle");
+ if(!demo&&points.length<2)s+=label((x1-x0)/2,bottom-15,"正在采集池价","#9cafbf","middle");
  el.innerHTML=s+'<g id="inspection"></g></svg>';
  const g=el.querySelector("#inspection");
  el.onpointermove=e=>{

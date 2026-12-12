@@ -52,7 +52,7 @@ export function quote(n,rin,rout){
  return rin>0n && rout>0n?m*rout/(rin*1000n+m):0n;
 }
 export function percent(part,whole){return Number(part*10000n/whole)/100}
-export const priceOf=(o,a,b)=>units(o.minOut*10n**BigInt(a.decimals+18)/(o.amountIn*10n**BigInt(b.decimals)),18);
+export const priceOf=(o,a,b)=>units(o.minOut*10n**BigInt(a.decimals+30)/(o.amountIn*10n**BigInt(b.decimals)),30);
 export const unexpired=(o,now)=>o.remaining>0n && !o.cancelled && o.deadline>=now;
 export function approvalSteps(old,required){return old>=required?[]:old?[0n,required]:[required]}
 

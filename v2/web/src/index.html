@@ -50,7 +50,7 @@
    <button type="button" id="expandChart" aria-expanded="false" aria-label="展开行情图"><svg viewBox="0 0 64 28" id="spark"></svg><svg><use href="#chevron"/></svg></button>
    <div class="ticker"><strong id="spot">—</strong><span id="unit">USDT</span><b id="change">—</b></div>
    <div id="chart" role="img" aria-label="交易池参考价格变化"></div>
-   <div class="legend"><span><i></i>池内价格</span><span><i></i>净到账限价</span><span class="grow"></span><span id="quoteNote">未含交易费用</span></div>
+   <div class="legend"><span><i></i>池内价格</span><span id="triggerLegend" hidden><i></i>预计触发池价</span><span class="grow"></span><span id="quoteNote">池价未扣费</span></div>
   </section>
   <section class="card orderPanel" id="orderPanel">
    <div class="row panelTitle"><h1>限价挂单</h1><button class="textButton" id="termsHelp">费用说明<svg><use href="#help"/></svg></button></div>
@@ -61,20 +61,25 @@
    </div>
    <div class="swapbar"><button id="swap" aria-label="交换卖出和买入代币"><svg><use href="#flip"/></svg></button></div>
    <div class="box receive">
-    <div class="row small"><span>最低到账</span><span>已扣服务费</span></div>
+    <div class="row small"><span>最低到账</span><span>按钱包实收</span></div>
     <div class="row coinRow"><output id="receive" for="price amount">—</output><button class="picker" id="buyToken"></button></div>
    </div>
    <div class="limit">
     <div class="row small"><label for="price" id="priceLabel">限价</label><button id="atMarket">参考净价</button></div>
     <div class="row priceBox"><input id="price" inputmode="decimal" aria-label="限价" autocomplete="off" placeholder="0.00" maxlength="58"><span id="priceUnit"></span></div>
    </div>
+   <div id="manualRates" class="manualRates" hidden>
+    <label id="sellRateBox"><span id="sellRateLabel">卖出税</span><input type="text" id="sellRate" maxlength="5" inputmode="decimal" autocomplete="off" placeholder="未知">%</label>
+    <label id="buyRateBox"><span id="buyRateLabel">买入税</span><input type="text" id="buyRate" maxlength="5" inputmode="decimal" autocomplete="off" placeholder="未知">%</label>
+   </div>
+   <div id="pricing" aria-live="polite" aria-atomic="true" hidden></div>
    <div class="row opt"><label for="split"><svg><use href="#bolt"/></svg>自动拆单</label><div class="inline"><select id="parts" aria-label="最多成交笔数"><option value="2">最多 2 笔</option><option value="3">最多 3 笔</option><option value="5" selected>最多 5 笔</option><option value="10">最多 10 笔</option><option value="20">最多 20 笔</option></select><input type="checkbox" role="switch" id="split" checked></div></div>
    <p class="splitNote" id="splitNote"></p>
    <div class="row opt"><label for="expiry"><svg><use href="#clock"/></svg>有效期</label><select id="expiry"><option value="3600">1 小时</option><option value="86400" selected>24 小时</option><option value="604800">7 天</option><option value="2592000">30 天</option></select></div>
    <div class="row opt"><label for="refButton"><svg><use href="#user"/></svg>邀请人</label><button id="refButton"><span id="refText">未填写</span><svg><use href="#chevron"/></svg></button></div>
    <button class="row fee" id="feeToggle" aria-expanded="false"><span>服务费 1% <svg><use href="#chevron"/></svg></span><strong id="feeValue">—</strong></button>
    <div id="feeDetails" hidden></div>
-   <p class="taxInfo" id="taxInfo" hidden>CCT 有独立转账费，分账实收可能减少。实际成交以净到账和 Gas 上限为准。</p>
+   <p class="taxInfo" id="taxInfo" hidden></p>
    <p id="formError" role="alert" hidden></p>
    <button id="submit" class="primary">模拟挂单</button>
    <p class="safety"><svg><use href="#shield"/></svg><span id="security">无需签名，不使用真实资金</span></p>

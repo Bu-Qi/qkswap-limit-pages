@@ -2,8 +2,10 @@ import wqIcon from "../icons/wqki.png";
 import cctIcon from "../icons/cct.png";
 import lucIcon from "../icons/luc.jpg";
 import {Desk,demo,demoRef} from "build:desk";
-import {TOKENS,buildTerms,units,ceil,fees,quote,amountOf,percent,priceOf,short,addressOf,ZERO,unexpired,TREASURY,EXPLORER} from "./domain.js";
+import {TOKENS,buildTerms,units,ceil,fees,amountOf,percent,priceOf,short,addressOf,ZERO,unexpired,TREASURY,EXPLORER} from "./domain.js";
 import {draw,mockSeries} from "./chart.js";
+import {customToken,parseTax} from "./pricing.js";
+import {quoteView,diagnosticView} from "./quote-view.js";
 
 const $=id=>document.getElementById(id);
 const txt=(id,value)=>{$(id).textContent=value};
@@ -39,6 +41,7 @@ async function busy(fn){
 }
 function coinPick(t){return coin(t)+'<span class="name">'+escape(t.symbol)+'</span>'+icon("chevron")}
 function renderPair(){
+ renderRates();
  $("sellToken").innerHTML=coinPick(from);$("buyToken").innerHTML=coinPick(to);
  $("pairIcons").innerHTML=coin(from)+coin(to);txt("pairTitle",from.symbol+" / "+to.symbol);
  txt("priceLabel","限价 · 每 1 "+from.symbol+" 最少收到");txt("priceUnit",to.symbol);txt("unit",to.symbol);
@@ -46,7 +49,7 @@ function renderPair(){
 function renderPrice(){
  if(!market){txt("spot","—");$("change").hidden=true;series=[]}
  else{
-  txt("spot",num(market.spot));
+  txt("spot",Number(market.spot.toPrecision(7)).toString());
   if(demo)series=mockSeries(market.spot,span);
   else{series.push({v:market.spot,t:Date.now()});if(series.length>250)series.shift()}
   const rate=(market.spot/series[0].v-1)*100;
@@ -55,7 +58,7 @@ function renderPrice(){
  redraw();
 }
 function redraw(){
- draw($("chart"),series,Number($("price").value),span,demo);
+ draw($("chart"),series,trigger,span,demo);
  const n=series.length;
  if(n>1){
   const l=Math.min(...series.map(p=>p.v)),h=Math.max(...series.map(p=>p.v));
@@ -70,6 +73,99 @@ $("expandChart").onclick=()=>{
  redraw();
 };
 new ResizeObserver(redraw).observe($("chart"));
+// Tax estimates only live in this tab, scoped by pair, direction and leg.
+const manualRates=new Map();
+const pairKey=(a,b)=>a.address+"/"+b.address;
+function renderRates(){
+ const sell=customToken(from),buy=customToken(to);
+ const rates=manualRates.get(pairKey(from,to))||{};
+ $("manualRates").hidden=!sell&&!buy;
+ $("sellRateBox").hidden=!sell;$("buyRateBox").hidden=!buy;
+ txt("sellRateLabel",from.symbol+" 卖出税");txt("buyRateLabel",to.symbol+" 买入税");
+ $("sellRate").value=rates.sell??"";$("buyRate").value=rates.buy??"";
+}
+for(const id of ["sellRate","buyRate"])$(id).oninput=()=>{
+ manualRates.set(pairKey(from,to),{sell:$("sellRate").value,buy:$("buyRate").value});
+ update();
+};
+let expandedQuote=false,priorDraft="",preview=null,quoteTimer,quoteVersion=0,quotePending=false,quoteError="",trigger=0;
+function draft(amount){
+ if(terms)return {...terms,from,to};
+ // A price is not required to show a quote. Never use these display-only
+ // values to submit an order.
+ const n=amountOf(amount,from.decimals);
+ const parts=$("split").checked?BigInt($("parts").value):1n;
+ return {from,to,maker:desk.account,amountIn:n,minFill:ceil(n,parts),minOut:null,referrer:ref||ZERO};
+}
+function paintPreview(q,error=""){
+ const expander=$("pricing").querySelector("details");
+ if(expander)expandedQuote=expander.open;
+ $("pricing").removeAttribute("aria-busy");
+ preview=q;quoteError=error;
+ const target=q?.lots.at(-1)?.trigger;
+ trigger=Number(target||0);
+ $("triggerLegend").hidden=!(trigger>0 && market && trigger<market.spot*1.18 && trigger>market.spot*.82);
+ $("pricing").hidden=!q&&!error;
+ if(q)$("pricing").innerHTML=quoteView(q,{open:expandedQuote});
+ else $("pricing").innerHTML=error?'<div class="estimateNote caution">'+escape(error)+'</div>':"";
+ const ready=q?.lots[0]?.out>0n && !q.extra && Number(q.lots[0].netPrice)>0;
+ $("atMarket").disabled=loading||!ready;
+ const blocked=q?.extra && q.lots.every(l=>l.input.extra||l.output?.extra);
+ if(blocked)txt("submit","当前转账方式不兼容");
+ else txt("submit",loading?"处理中…":!desk.account?"连接钱包":demo?"模拟挂单":"检查并挂单");
+ $("submit").disabled=loading||!!(desk.account&&(!terms||!$("formError").hidden||!market||blocked||quotePending));
+ redraw();
+}
+function scheduleQuote(amount){
+ const id=++quoteVersion;
+ clearTimeout(quoteTimer);
+ let o;
+ try{if(market&&amount)o=draft(amount)}catch{}
+ quotePending=!!o;
+ if(!o){priorDraft="";paintPreview(null);expandedQuote=false;return}
+ const m=market,rates=manualRates.get(pairKey(from,to));
+ const delayed=!demo && [from,to].some(t=>[TOKENS.CCT.address,TOKENS.LUC.address].includes(t.address));
+ // Keep the quote panel stable during a same-pair refresh. Clear stale
+ // results immediately whenever the pair, wallet or input changes.
+ const key=[from.address,to.address,desk.account,amount,o.minOut,o.minFill,o.referrer,rates?.sell,rates?.buy].join("|");
+ if(preview&&key===priorDraft){
+  $("pricing").setAttribute("aria-busy","true");
+  $("submit").disabled=$("atMarket").disabled=true;
+ }else paintPreview(null,delayed?"正在读取本区块税费…":"");
+ priorDraft=key;
+ const calc=async()=>{
+  try{
+   const next=await desk.preview(o,m,rates);
+   if(id!==quoteVersion)return;
+   quotePending=false;paintPreview(next);
+  }catch(e){
+   if(id!==quoteVersion)return;
+   quotePending=false;paintPreview(null,e.message||"试算暂不可用");
+  }
+ };
+ if(delayed)quoteTimer=setTimeout(calc,220);else calc();
+}
+async function inspectOrder(o){
+ const el=$("orderEstimate");
+ if(!el)return;
+ try{
+  const m=await desk.market(o.from,o.to);
+  const rates=manualRates.get(pairKey(o.from,o.to));
+  let q;
+  try{q=await desk.preview(o,m,rates)}
+  catch(e){if(!rates)throw e;q=await desk.preview(o,m)}
+  if(!el.isConnected)return;
+  el.innerHTML=quoteView(q,{remaining:true});
+  if(!demo){
+   const dest=document.createElement("div");
+   dest.textContent="正在试算合约…";el.prepend(dest);
+   try{
+    const checks=await desk.inspect(o,m,q.lots);
+    dest.innerHTML=diagnosticView(q.lots,checks);
+   }catch{dest.textContent="合约试算暂不可用，请稍后刷新"}
+  }
+ }catch{el.textContent="暂时无法读取交易池或税费，请稍后刷新"}
+}
 function update(){
  const a=$("amount").value.trim(),p=$("price").value.trim();
  const split=$("split").checked;
@@ -81,24 +177,24 @@ function update(){
   terms=buildTerms({amount:a,price:p,from,to,ref,maker:desk.account,maxParts:split?Number($("parts").value):1});
   if(balance!==null && balance<terms.amountIn)warning="当前卖出余额不足";
  }catch(e){if(a&&p)warning=e.message}
+ try{for(const rate of Object.values(manualRates.get(pairKey(from,to))||{}))parseTax(rate)}
+ catch(e){warning=e.message}
  txt("receive",terms?units(terms.minOut,to.decimals):"—");
  $("receive").title=$("receive").value;
- const taxed=from.address===TOKENS.CCT.address || to.address===TOKENS.CCT.address;
+ const taxed=[from,to].some(t=>[TOKENS.CCT.address,TOKENS.LUC.address].includes(t.address));
  $("taxInfo").hidden=!taxed;
+ if(taxed)txt("taxInfo",demo?"模拟税率只用于演示，不代表链上税率。":"卖出税按钱包地址查询，买入税按池子地址查询。转账税可能减少分账实收。");
  $("splitNote").hidden=!split || !terms;
  if(terms)txt("splitNote","每笔至少卖出 "+shortVal(terms.minFill,from)+" "+from.symbol+"，优先尝试整单");
  txt("formError",warning);$("formError").hidden=!warning;
  if(terms){
   const f=fees(terms,terms.amountIn);
   txt("feeValue",label(f.fee,from));
-  $("feeDetails").innerHTML=row("平台",label(f.platform,from))+row("邀请人",label(f.reward,from))+row("进入交易池前",label(f.net,from))+(split?row("最小单笔",label(terms.minFill,from)):"");
+  $("feeDetails").innerHTML=row("平台",label(f.platform,from))+row("邀请人",label(f.reward,from))+row("扣除服务费后",label(f.net,from))+(split?row("最小单笔",label(terms.minFill,from)):"");
  }else{txt("feeValue","—");txt("feeDetails","请填写数量与价格")}
- txt("submit",loading?"处理中…":!desk.account?"连接钱包":demo?"模拟挂单":"检查并挂单");
- $("submit").disabled=loading||!!(desk.account&&(!terms||warning||!market));
- $("atMarket").disabled=!market;
+ scheduleQuote(a);
  $("max").disabled=balance===null;
  for(const b of $("pct").children)b.disabled=balance===null;
- redraw();
 }
 async function refreshMarket(){
  const key=++queue;
@@ -150,7 +246,7 @@ function referral(){
  if(demo)$("sampleRef").onclick=()=>apply(demoRef);
 }
 function explain(){
- modal("交易与费用说明",'<b>按实际到账判断限价</b><p>卖出数量含服务费。每次成交，钱包实际收到的买入代币都要达到该笔限价。池内价格仅供参考，兑换手续费、代币税与价格影响都会改变实际到手数量。</p><b>仅在成交时扣费</b><p>卖出 1,000 个代币时，服务费为 10 个。有邀请人时平台得 8 个，邀请人得 2 个，剩余 990 个直接从钱包转给池子。没有邀请人时平台得 10 个。转账税可能减少各方实收。</p><b>自动拆单</b><p>优先尝试整单。整单不满足限价时，寻找符合限价的部分。最多 5 笔代表每笔至少卖出总量的五分之一。余量小于最小单笔时不会强行成交。</p><b>授权和撤单</b><p>资金保留在钱包。实盘由下单钱包支付授权、挂单及撤单 Gas，执行钱包支付成交 Gas。撤单仅取消剩余数量，代币授权需在钱包单独撤销。到价后仍受可用余额、网络与池子深度影响。</p>'+(demo?"":row("平台收款",TREASURY)+row("限价合约",desk.contract)));
+ modal("交易与费用说明",'<b>按实际到账判断限价</b><p>卖出数量含服务费。每次成交，钱包实际收到的买入代币都要达到该笔限价。池内价格仅供参考，兑换手续费、代币税与价格影响都会改变实际到手数量。</p><b>如何看触发池价</b><p>比较的是同一交易池的价格。预计实收价按本笔卖出总量计算，已扣服务费、池内费用和可估算的代币税。金色虚线对应最小可拆单或整笔的预计触发池价。池子深度或税率变化后需重新试算。</p><b>代币税</b><p>CCT 按转出地址读取税费，税率与本池价格联动时不显示固定触发价。LUC 额外扣款可能使合约无法执行。自定义税率只用于本页试算，不会改变合约限价或授权金额。</p><b>仅在成交时扣费</b><p>卖出 1,000 个代币时，服务费为 10 个。有邀请人时平台得 8 个，邀请人得 2 个，剩余 990 个直接从钱包转给池子。没有邀请人时平台得 10 个。转账税可能减少各方实收。</p><b>自动拆单</b><p>优先尝试整单。整单不满足限价时，寻找符合限价的部分。最多 5 笔代表每笔至少卖出总量的五分之一。余量小于最小单笔时不会强行成交。</p><b>授权和撤单</b><p>资金保留在钱包。实盘由下单钱包支付授权、挂单及撤单 Gas，执行钱包支付成交 Gas。撤单仅取消剩余数量，代币授权需在钱包单独撤销。到价后仍受可用余额、网络与池子深度影响。</p>'+(demo?"":row("平台收款",TREASURY)+row("限价合约",desk.contract)));
 }
 async function invite(){
  if(!desk.account){await connect();if(!desk.account)return}
@@ -175,10 +271,12 @@ function summary(o){
 }
 function submit(){
  if(!desk.account)return busy(connect);
- if(!terms || loading || !market)return;
+ if(!terms || loading || !market || quotePending || $("submit").disabled)return;
  const o={...terms,from,to},duration=+$("expiry").value;
  const current=selection;
- modal("确认"+(demo?"模拟":"限价")+"挂单",summary(o)+row("有效期",$("expiry").selectedOptions[0].textContent)+
+ modal("确认"+(demo?"模拟":"限价")+"挂单",summary(o)+
+  (preview?quoteView(preview):'<div class="estimateNote caution">'+escape(quoteError||"无法估算税费，请自行核实")+'</div>')+
+  row("有效期",$("expiry").selectedOptions[0].textContent)+
   (o.referrer!==ZERO?row("邀请人",o.referrer):"")+
   (demo?'<p>只使用模拟余额。达标后会直接模拟成交，未达标的部分将保留。</p>':row("合约",desk.contract)+row("卖出代币",from.address)+row("买入代币",to.address)+'<p>请核对代币、授权上限和钱包显示的 Gas。撤单后如需清除授权，请在钱包单独操作。</p>')+
   btn("confirmOrder",demo?"确认模拟挂单":"继续到钱包"));
@@ -199,9 +297,24 @@ function submit(){
 }
 function detail(o){
  const sold=o.amountIn-o.remaining;
- modal("订单详情",summary(o)+row("累计卖出",label(sold,o.from))+row("实际到账",label(o.received,o.to))+row(o.cancelled?"已撤销数量":"未成交数量",label(o.remaining,o.from))+row("到期时间",new Date(o.deadline*1000).toLocaleString("zh-CN"))+
+ const active=unexpired(o,now());
+ modal("订单详情",row("交易对",o.from.symbol+" / "+o.to.symbol)+row("净限价",priceOf(o,o.from,o.to))+
+  (active?'<section id="orderEstimate" aria-live="polite">正在查询当前池价…</section>'+(!demo?btn("reloadQuote","刷新订单和试算","secondary"):""):"")+
+  summary(o)+row("累计卖出",label(sold,o.from))+row("实际到账",label(o.received,o.to))+row(o.cancelled?"已撤销数量":"未成交数量",label(o.remaining,o.from))+row("到期时间",new Date(o.deadline*1000).toLocaleString("zh-CN"))+
   (o.referrer!==ZERO?row("邀请人",o.referrer):"")+o.fills.map((f,i)=>'<hr style="border:0;border-top:1px solid #314150"><b>第 '+(i+1)+' 笔</b>'+row("卖出",label(f.part,o.from))+row("实收",label(f.out,o.to))+row("服务费",label(f.fee,o.from))+row("邀请奖励",label(f.reward,o.from))+(f.hash?'<a target="_blank" rel="noopener" class="positive" href="'+EXPLORER+'/tx/'+escape(f.hash)+'">查看交易</a>':"")).join("")+
   (demo&&unexpired(o,now())?btn("chooseThis","对本单模拟行情"):""));
+ if(active)inspectOrder(o);
+ if($("reloadQuote"))$("reloadQuote").onclick=()=>safe(async()=>{
+  const refreshButton=$("reloadQuote");
+  refreshButton.disabled=true;
+  try{
+   await desk.sync();renderOrders();
+   if(!refreshButton.isConnected || !$("modal").open)return;
+   const next=desk.orders.find(x=>x.id===o.id);
+   if(!next)throw Error("订单暂未同步，请稍后刷新");
+   detail(next);
+  }finally{refreshButton.disabled=false}
+ });
  if($("chooseThis"))$("chooseThis").onclick=()=>{desk.orders=[o,...desk.orders.filter(x=>x!==o)];close();tab="open";renderOrders();log("已选中 "+o.id)};
 }
 function cancel(o){
@@ -223,7 +336,7 @@ function renderOrders(){
   html+='<div class="listRow"><button data-info="'+i+'"><strong>'+escape(o.from.symbol+' / '+o.to.symbol)+'</strong><small>'+escape(f?o.from.symbol:shortVal(o.amountIn,o.from)+" "+o.from.symbol)+'</small></button>';
   if(f)html+='<span data-label="卖出数量">'+shortVal(f.part,o.from)+'</span><span>'+escape(shortVal(f.out,o.to)+" "+o.to.symbol)+'</span><span>费 '+shortVal(f.fee,o.from)+'</span>';
   else html+='<span data-label="净限价">'+num(priceOf(o,o.from,o.to))+'</span><div>'+ratio+'%<div class="progress"><i style="width:'+ratio+'%"></i></div></div><span class="'+(o.cancelled?"":active&&!ratio?"caution":"positive")+'">'+status+'</span>';
-  html+=!f&&active?'<button data-cancel="'+i+'">撤单</button></div>':'<button data-info="'+i+'">详情</button></div>';
+  html+=!f&&active?'<div class="orderActions"><button class="review" data-info="'+i+'">试算</button><button data-cancel="'+i+'">撤单</button></div>':'<button data-info="'+i+'">详情</button></div>';
  });
  $("list").innerHTML=rows.length?html:'<div class="empty">'+(!desk.account?"连接钱包后查看委托":isFill?"暂无成交明细":tab==="open"?"当前没有待成交挂单":"暂无历史订单")+'</div>';
  for(const e of $("list").querySelectorAll("[data-info]"))e.onclick=()=>detail(rows[+e.dataset.info].o);
@@ -254,15 +367,11 @@ $("reset").onclick=()=>{modal("重置模拟环境","<p>恢复初始挂单和虚�
 $("sellToken").onclick=$("tokenTitle").onclick=()=>picker(true);$("buyToken").onclick=()=>picker(false);
 $("swap").onclick=()=>safe(()=>changePair(to,from));
 $("submit").onclick=submit;
-$("atMarket").onclick=()=>safe(async()=>{
- if(!market)return;
- const currentSelection=selection,amountValue=$("amount").value;
- const n=amountOf(amountValue.trim(),from.decimals);
- const out=demo?quote(n-n/100n,market.rin,market.rout):await desk.estimate(n,from,to,market);
- if(currentSelection!==selection || amountValue!==$("amount").value)return;
- const v=out*10n**BigInt(from.decimals+18)/(n*10n**BigInt(to.decimals));
- if(!v)throw Error("数量过小，无法计算净价");
- $("price").value=units(v,18);update();
+$("atMarket").onclick=()=>safe(()=>{
+ if(quotePending||!market||!preview||$("atMarket").disabled||preview.market!==market)return;
+ const price=preview.lots[0].netPrice;
+ if(!price || price.length>58 || Number(price)<=0)throw Error("数量或精度超出范围，无法使用参考净价");
+ $("price").value=price;update();
 });
 const pct=value=>{if(balance!==null){$("amount").value=units(balance*BigInt(value)/100n,from.decimals);update()}};
 $("max").onclick=()=>pct(100);$("pct").onclick=e=>{if(e.target.dataset.percent)pct(e.target.dataset.percent)};
@@ -279,7 +388,7 @@ if(demo){
  document.querySelector(".workspace").style.marginTop="22px";
  txt("networkStatus","QKI 主网 · "+short(desk.contract));txt("accountLabel","连接钱包");
  txt("security","资金留在钱包 · 成交时按限价校验实收");
- $("atMarket").title="净价含 1% 服务费和池内费用。仅对 CCT 单独预估转账费";
+ $("atMarket").title="按当前整笔预估实收价填写，含服务费、池内费用和已知税费";
  setInterval(()=>{if(!loading&&!$("modal").open)safe(refresh)},15000);
 }
 function mobileSection(order){

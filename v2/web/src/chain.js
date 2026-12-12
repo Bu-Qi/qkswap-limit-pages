@@ -40,13 +40,14 @@ export function createReader(getWallet) {
     }
     if (!response.ok) throw new Error("QKI 节点暂时不可达。");
     const reply = await response.json();
-    if (reply.error || reply.id !== id) throw new Error("QKI 请求失败。请检查链上数据或稍后重试。");
+    if (reply.error || reply.id !== id) throw Object.assign(new Error("QKI 请求失败。请检查链上数据或稍后重试。"),
+      {data:reply.id===id?reply.error?.data:undefined});
     return reply.result;
   };
 }
 
-export async function call(read, abi, to, method, params = []) {
-  const response = await read("eth_call", [{ to, data: abi.encodeFunctionData(method, params) }, "latest"]);
+export async function call(read, abi, to, method, params = [], block = "latest") {
+  const response = await read("eth_call", [{ to, data: abi.encodeFunctionData(method, params) }, block]);
   return abi.decodeFunctionResult(method, response);
 }
 
@@ -84,8 +85,8 @@ export async function readToken(read, address) {
   return { address, symbol, decimals };
 }
 
-export async function requirePair(read, from, to) {
-  const [pair] = await call(read, factoryABI, FACTORY, "getPair", [from, to]);
+export async function requirePair(read, from, to, block="latest") {
+  const [pair] = await call(read, factoryABI, FACTORY, "getPair", [from, to], block);
   if (pair === zero) throw new Error("这两个代币没有 QKSwap V2 直接交易池。");
   return pair;
 }

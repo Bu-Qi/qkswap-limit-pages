@@ -1,10 +1,17 @@
-import {TOKENS,buildTerms,amountOf,fees,ceil,quote,unexpired,units,short} from "./domain.js";
+import {TOKENS,buildTerms,amountOf,ceil,unexpired,units} from "./domain.js";
+import {fixedTax,quoteOrder,quoteLot} from "./pricing.js";
 import {findPart} from "../../lib/search.mjs";
 export const demo=true;
 export const demoRef="0x1111111111111111111111111111111111111111";
 const me="0x2222222222222222222222222222222222222222";
 const {WQKI,USDT,CCT,LUC}=TOKENS;
 const price={WQKI:0.02468,USDT:1,CCT:0.00684,LUC:0.0195};
+// Synthetic demo rates, never imported by the live wallet adapter.
+const rate=(asset,side)=>asset.address===CCT.address?(side==="sell"?500n:200n):0n;
+const demoTax=o=>(side,value)=>{
+ const asset=side==="sell"?o.from:o.to;
+ return fixedTax(value,rate(asset,side),[CCT,LUC].includes(asset)?"demo":"plain");
+};
 const now=()=>Math.floor(Date.now()/1000);
 export class Desk {
  constructor(){
@@ -32,6 +39,7 @@ export class Desk {
   const p=this.pool(a,b),rin=p[a.address],rout=p[b.address];
   return {rin,rout,spot:Number(units(rout,b.decimals))/Number(units(rin,a.decimals))};
  }
+ preview(o,market) {return quoteOrder(o,market,demoTax(o))}
  async place(terms,from,to,duration){
   if(terms.amountIn>await this.balance(from))throw Error("模拟余额不足");
   const o={...terms,remaining:terms.amountIn,id:"演示 "+String(++this.seq).padStart(3,"0"),from,to,created:now(),deadline:now()+duration,received:0n,fills:[]};
@@ -47,16 +55,18 @@ export class Desk {
    // Set spot just high enough to allow a share or the full remainder at the user's net limit.
    const depth=scenario==="thin"?remaining*30n:remaining*500n;
    p[a.address]=depth;
-   p[b.address]=ceil(depth*o.minOut*(scenario==="thin"?10280n:10350n),o.amountIn*10000n);
+   p[b.address]=ceil(depth*o.minOut*(scenario==="thin"?10280n:10350n)*10000n,
+    o.amountIn*(10000n-rate(a,"sell"))*(10000n-rate(b,"buy")));
   }
-  const result=await findPart(remaining,o.minFill,available,x=>{
-   const got=quote(fees(o,x,remaining).net,p[a.address],p[b.address]);
-   return got>=ceil(o.minOut*x,o.amountIn)?got:0n;
+  const sim=x=>quoteLot(o,{rin:p[a.address],rout:p[b.address]},x,demoTax(o));
+  const result=await findPart(remaining,o.minFill,available,async x=>{
+   const lot=await sim(x);
+   return lot.meets?lot.out:0n;
   });
   if(!result)return null;
   const {size:part,received:out}=result;
-  const {net,fee,reward}=fees(o,part,remaining);
-  p[a.address]+=net;p[b.address]-=out;
+  const {credit,gross,fee,reward}=await sim(part);
+  p[a.address]+=credit;p[b.address]-=gross;
   o.remaining-=part;o.received+=out;
   o.fills.push({at:now(),part,out,fee,reward});
   this.balances.set(a.address,available-part);this.balances.set(b.address,(await this.balance(b))+out);

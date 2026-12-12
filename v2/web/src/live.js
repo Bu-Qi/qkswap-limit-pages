@@ -1,12 +1,24 @@
 // Compiled ONLY by the explicit, deployment-pinned production build.
 import {config} from "build:deployment";
 import {Interface,keccak256,randomBytes,toQuantity,zeroPadValue} from "ethers";
-import {CHAIN_ID,FACTORY,TREASURY,TOKENS,addressOf,approvalSteps,unexpired,units,quote} from "./domain.js";
+import {CHAIN_ID,FACTORY,TREASURY,TOKENS,addressOf,approvalSteps,unexpired,units} from "./domain.js";
 import {createReader,call,checkDeployment,requirePair,limitABI,tokenABI,readToken,readableError} from "./chain.js";
+import {checkLucDebit,liveTax} from "./tax.js";
+import {quoteOrder} from "./pricing.js";
 export const demo=false;
 export const demoRef="";
 const target=config.contractAddress;
 const pairABI=new Interface(["function getReserves() view returns(uint112,uint112,uint32)","function token0() view returns(address)"]);
+const taxABI=new Interface([
+ "function transfer_fee(address,uint256) view returns(uint256)",
+ "function whitelist(address) view returns(bool)",
+ "function power(address) view returns(uint256)",
+ "function implementation() view returns(address)",
+ "function zeroPowerFeePair() view returns(address)",
+ "function feeSettlementEnabled() view returns(bool)",
+ "function feeSettlementThreshold() view returns(uint256)",
+ "function previewSellFeeReserves(address,address,uint256) view returns(uint256,uint256)"
+]);
 const logTopic=n=>limitABI.getEvent(n).topicHash;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const clock=()=>Math.floor(Date.now()/1000);
@@ -15,7 +27,6 @@ export class Desk {
   this.account=null;this.tokens=Object.values(TOKENS);this.orders=[];this.rewards=[];this.contract=target;
   this.read=createReader(()=>this.account?window.ethereum:null);
   this.rpc=(method,params=[])=>window.ethereum.request({method,params});
-  this.cache=new Map();
  }
  async guard(){
   if(!window.ethereum || !this.account || BigInt(await this.rpc("eth_chainId"))!==CHAIN_ID)throw Error("请在钱包中选择 QKI 主网");
@@ -49,24 +60,53 @@ export class Desk {
  async balance(t){
   return this.account?(await call(this.read,tokenABI,t.address,"balanceOf",[this.account]))[0]:null;
  }
+ taxReader(block){
+  const cache=new Map();
+  return (to,method,...args)=>{
+   const key=[to,method,...args].join("/");
+   if(!cache.has(key)){
+    if(cache.size>=100)cache.clear();
+    cache.set(key,call(this.read,taxABI,to,method,args,block).catch(e=>{cache.delete(key);throw e}));
+   }
+   return cache.get(key);
+  };
+ }
  async market(a,b){
-  const pair=await requirePair(this.read,a.address,b.address);
-  const [[r0,r1],[t0]]=await Promise.all([call(this.read,pairABI,pair,"getReserves"),call(this.read,pairABI,pair,"token0")]);
+  const block=toQuantity(await this.read("eth_blockNumber"));
+  const pair=await requirePair(this.read,a.address,b.address,block);
+  const [[r0,r1],[t0]]=await Promise.all(["getReserves","token0"].map(k=>call(this.read,pairABI,pair,k,[],block)));
+  if(t0!==a.address&&t0!==b.address)throw Error("交易池代币不匹配");
   const [rin,rout]=t0===a.address?[r0,r1]:[r1,r0];
   if(!rin||!rout)throw Error("直接交易池没有足够储备");
-  return {pair,rin,rout,spot:Number(units(rout,b.decimals))/Number(units(rin,a.decimals))};
+  return {pair,rin,rout,block,taxRead:this.taxReader(block),spot:Number(units(rout,b.decimals))/Number(units(rin,a.decimals))};
  }
- async estimate(n,a,b,market){
-  const feeABI=new Interface(["function transfer_fee(address,uint256) view returns(uint256)"]);
-  const after=async (asset,sender,value)=>{
-   if(asset.address!==TOKENS.CCT.address)return value;
-   if(!sender)throw Error("请先连接钱包，读取 CCT 转账费");
-   const [cost]=await call(this.read,feeABI,asset.address,"transfer_fee",[sender,value]);
-   if(cost>value)throw Error("转账费异常");
-   return value-cost;
-  };
-  const net=await after(a,this.account,n-n/100n);
-  return after(b,market.pair,quote(net,market.rin,market.rout));
+ preview(o,market,manual) {
+  return quoteOrder(o,market,liveTax(o,market,market.taxRead,manual));
+ }
+ // Read-only diagnostics for an existing order. No signing or broadcast.
+ async inspect(o,market,lots) {
+  const block=market.block;
+  const [[state],[balance],[allowance]]=await Promise.all([
+   call(this.read,limitABI,target,"state",[o.id],block),
+   call(this.read,tokenABI,o.tokenIn,"balanceOf",[o.maker],block),
+   call(this.read,tokenABI,o.tokenIn,"allowance",[o.maker,target],block)
+  ]);
+  if(state!==o.remaining+2n)return lots.map(()=>"订单已变更，请刷新");
+  return Promise.all(lots.map(async ({part})=>{
+   if(balance<part)return "卖出余额不足";
+   if(allowance<part)return "可用授权不足";
+   const data=limitABI.encodeFunctionData("fillOrder",[o,part,o.remaining]);
+   try{
+    const raw=await this.read("eth_call",[{from:config.executor,to:target,data,gas:toQuantity(625000),gasPrice:toQuantity(400000000000n)},block]);
+    const [out]=limitABI.decodeFunctionResult("fillOrder",raw);
+    return "试算通过，实收 "+units(out,o.to.decimals)+" "+o.to.symbol;
+   }catch(e){
+    let code;
+    try{code=limitABI.parseError(e.data?.data??e.data??e.error?.data)?.name}catch{}
+    return ({BelowLimit:"实收低于限价",Expired:"订单已到期",Stale:"订单已变更，请刷新",
+     InvalidPart:"拆单数量不符",InvalidPair:"交易池异常",TransferFailed:"转账失败或额外扣款"})[code]??"未能确认，请稍后刷新";
+   }
+  }));
  }
  async submit(to,data){
   await this.guard();
@@ -95,6 +135,9 @@ export class Desk {
    const needed=reserved+o.amountIn;
    if(needed>await this.balance(from))throw Error("余额不足以覆盖已有挂单和本次挂单");
    if(old<needed && reserved>0n)throw Error("旧单占用授权。请先处理同币种挂单，避免重复授权");
+   if(o.tokenIn===TOKENS.LUC.address){
+    await checkLucDebit(o,this.taxReader(toQuantity(await this.read("eth_blockNumber"))));
+   }
    for(const value of approvalSteps(old,needed)){
     report(value?"请在钱包确认授权数量":"请在钱包确认清零旧授权");
     await this.submit(o.tokenIn,tokenABI.encodeFunctionData("approve",[target,value]));

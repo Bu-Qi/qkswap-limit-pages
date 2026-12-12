@@ -343,3 +343,76 @@ h2{font-size:1.2rem}
  .small button,.opt button,.opt select{flex-shrink:0}
  .listRow>button:first-child{min-height:32px}
 }
+
+/* Quote comparison. The same lines appear on the ticket and in order details. */
+#pricing{margin:10px 0 5px}
+.estimate,.diagnostic{margin:10px 0;padding:11px 13px;background:#101e29;border:1px solid #2a414b;border-radius:14px;font-size:.828rem;color:#afc1d1;line-height:1.5;overflow-wrap:anywhere}
+.estimateTop,.breakItem,.manualRates label{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.estimateTop{color:#9bb2c6;font-size:.775rem}
+.estimateTop strong{font-size:.9rem;font-weight:610;color:#f3f9ff;margin-left:3px}
+.estimateTop span:last-child{text-align:right}
+.estimateGrid{margin:7px 0 6px;padding:6px 0;border-block:1px solid #263947;display:grid;gap:4px}
+.estimateRow{display:grid;align-items:baseline;grid-template-columns:6.4em repeat(2,minmax(0,1fr));gap:6px}
+.estimateRow b,.breakItem b{color:var(--fg);font-weight:560;text-align:right;min-width:0;font-variant-numeric:tabular-nums}
+.single .estimateRow{grid-template-columns:6.4em minmax(0,1fr)}
+.lotLabel,.lotLabel b{color:#9cb2c3;font-size:.76rem;font-weight:450}
+.netPrice b{color:var(--mint)}
+.triggerPrice b{color:#faca83}
+.estimateNote{font-size:.79rem;margin:4px 0 0;overflow-wrap:anywhere}
+.errorText{color:var(--red)}
+.estimateDetails{margin-top:3px}
+.estimateDetails summary{list-style:none;color:#93c9e7;cursor:pointer;padding:5px 0 0;font-size:.8rem;display:flex;align-items:center;gap:7px;width:max-content}
+.estimateDetails summary::-webkit-details-marker{display:none}
+.estimateDetails summary:after{content:"";width:6px;height:6px;border-right:1.5px solid;border-bottom:1.5px solid;transform:translateY(-2px) rotate(45deg)}
+.estimateDetails[open] summary:after{transform:translateY(2px) rotate(225deg)}
+.estimateBreak{padding:8px 0;border-bottom:1px solid #2b3b48}
+.estimateBreak strong,.diagnostic strong{font-size:.85rem;font-weight:600;color:#dbecfb;display:block;margin-bottom:6px}
+.breakItem{margin-top:4px;font-size:.8rem}
+.breakItem span{flex-shrink:0}
+.diagnostic{background:#112629;border-color:#274b49}
+#orderEstimate{display:block;font-size:.84rem;color:var(--soft)}
+#body #reloadQuote{margin:0 0 9px;font-size:.85rem}
+.manualRates{display:flex;gap:7px;flex-wrap:wrap;margin:8px 0}
+.manualRates label{flex:auto;color:#b6c7d7;font-size:.8rem;background:#1a2936;border-radius:9px;padding:6px 10px;align-items:center;gap:5px}
+.manualRates label span{margin-right:auto;overflow-wrap:anywhere}
+.manualRates input{width:4.3em;padding:4px 7px;color:var(--fg);background:#101922;border:1px solid #324657;border-radius:7px;font-size:1rem;text-align:right}
+.manualRates input:focus{border-color:var(--mint)}
+.orderActions{display:flex;align-items:center;justify-content:flex-end;gap:12px;white-space:nowrap}
+.orderActions .review{color:var(--mint);padding:8px 2px}
+.listRow .orderActions button[data-cancel]{color:#b2c0cf}
+@media(min-width:901px){
+ .listRow{grid-template-columns:1.45fr 1fr 1fr .8fr 77px}
+}
+@media(max-width:900px){
+ .estimate,.diagnostic{padding:10px 12px}
+ .orderActions{gap:7px}
+ .orderActions .review{border-radius:9px;padding:8px 10px;font-size:.84rem;background:#163930}
+ .listRow .orderActions button[data-cancel]{background:#212f3c;padding:8px 10px}
+ .estimateGrid{gap:3px}
+ .priceBox input{min-width:0}
+ .estimateDetails summary{padding:6px 0 2px}
+ .listRow{grid-template-columns:minmax(0,1fr) minmax(46px,.7fr) auto}
+}
+@media(max-width:360px){
+ .estimate,.diagnostic{padding:9px;font-size:.79rem}
+ .estimateRow{gap:3px}
+ .estimateTop,.lotLabel,.lotLabel b{font-size:.735rem}
+ .orderActions{gap:5px}
+ .orderActions .review,.listRow .orderActions button[data-cancel]{padding:7px}
+}
+
+#pricing[aria-busy=true] .estimate{opacity:.75}
+.estimateRow b{letter-spacing:-.1px}
+@media(max-width:385px){
+ .estimateRow{font-size:.775rem;grid-template-columns:6em repeat(2,minmax(0,1fr));gap:3px}
+ .estimateRow b{font-size:.76rem;letter-spacing:-.28px}
+ .ticker strong{font-size:1.18rem}
+ .ticker b{padding:2px 4px;font-size:.72rem}
+ .chartCard #expandChart{width:77px}
+ #expandChart svg:first-child{width:57px}
+}
+@media(max-width:337px){
+ .ticker strong{font-size:1.1rem}
+ .ticker b{display:none}
+ .estimateRow b{font-size:.72rem;letter-spacing:-.36px}
+}
