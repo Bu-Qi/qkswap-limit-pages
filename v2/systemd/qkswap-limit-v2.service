@@ -1,0 +1,23 @@
+[Unit]
+Description=QKSwap limit V2 direct fill watcher
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/qkswap-limit-v2/deployment.json
+
+[Service]
+Type=simple
+User=qkswap-limit
+Group=qkswap-limit
+WorkingDirectory=/opt/qkswap-limit-v2
+ExecStart=/usr/bin/flock -n /var/lib/qkswap-limit-v2/watcher.lock /opt/node-v22.23.4-linux-x64/bin/node /opt/qkswap-limit-v2/watch.mjs /etc/qkswap-limit-v2/config.json
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWriteDirectories=/var/lib/qkswap-limit-v2
+
+[Install]
+WantedBy=multi-user.target

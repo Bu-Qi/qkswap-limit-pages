@@ -1,0 +1,16 @@
+{
+  "rpcUrl":"http://127.0.0.1:8545",
+  "stateDir":"/var/lib/qkswap-limit-v2",
+  "executorAddress":null,
+  "keystore":null,
+  "passwordFile":null,
+  "broadcast":false,
+  "confirmDeploymentHash":null,
+  "deploymentCapQki":null,
+  "gasPriceGwei":"400",
+  "fillCapQki":"0.25",
+  "dailyCapQki":"5",
+  "confirmations":2,
+  "maxOrdersPerBlock":20,
+  "pollMs":650
+}

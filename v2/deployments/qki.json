@@ -1,0 +1,13 @@
+{
+  "chainId": 20181205,
+  "contractAddress": "0xB85d22Cc24c906F88631c4FdDA608e1E52Ea6962",
+  "executor": "0xd0A37FC167002670F36cf020Fd41cBc415A9CB5f",
+  "factory": "0x4cB5B19e8316743519072170886355B0e2C717cF",
+  "treasury": "0xe3D2cc908CB0702A9e349F83c79A5bfb43df84Fa",
+  "deploymentBlock": 38365847,
+  "transactionHash": "0xda799b4bbf5bcc4ac5f2274e4f253d065aaa98b004cec713b76f5b2efbc209f7",
+  "runtimeHash": "0xf8f39ed931b1b64f880e74e0e4f50bce3b5f8c75d1a384df8fc3a69b651f4868",
+  "gasUsed": "1217657",
+  "gasPriceGwei": "400",
+  "feeQki": "0.4870628"
+}

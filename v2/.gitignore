@@ -1,0 +1,12 @@
+node_modules/
+web/release/
+web/docs/
+config.json
+.env*
+*.pem
+*.key
+keystore*
+*password*
+*.log
+deployment-pending.json
+watch-state.json

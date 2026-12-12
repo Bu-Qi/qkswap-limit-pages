@@ -1,0 +1,56 @@
+import {createRequire} from "node:module";
+import {mkdirSync,writeFileSync,readFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
+import {resolve,dirname} from "node:path";
+import {FACTORY,TREASURY,CHAIN_ID,runtimeHash,artifact,checkDeployment,checkNetwork,getProvider,readJson} from "../lib/protocol.mjs";
+import {getAddress} from "ethers";
+const base=fileURLToPath(new URL("../web/",import.meta.url));
+const {build}=createRequire(resolve(base,"package.json"))("esbuild");
+const [mode,path]=process.argv.slice(2);
+if(mode && !["--live","--verified","--test-build"].includes(mode))throw Error("Expected --live CONFIG or no arguments");
+const demo=!mode;
+let config;
+if(mode==="--verified"){
+ const m=readJson(new URL("../deployments/qki.json", import.meta.url));
+ if(m.chainId!==Number(CHAIN_ID)||m.factory!==FACTORY||m.treasury!==TREASURY ||
+    m.runtimeHash!==runtimeHash(FACTORY,m.executor,TREASURY)||m.deploymentBlock<1)throw Error("Recompile and compare contract manifest");
+ config={contractAddress:getAddress(m.contractAddress),executor:getAddress(m.executor),deploymentBlock:m.deploymentBlock,runtimeHash:m.runtimeHash};
+}else if(mode==="--live"){
+ const c=readJson(path);
+ if(c.broadcast!==true || !c.fillCapQki || !c.dailyCapQki)throw Error("Live executor and gas caps must already be configured");
+ const manifest=readJson(resolve(c.stateDir,"deployment.json"));
+ const provider=getProvider(c.rpcUrl);
+ try{
+  await checkNetwork(provider);
+  await checkDeployment(provider,manifest.contractAddress,c.executorAddress);
+  const r=await provider.getTransactionReceipt(manifest.transactionHash);
+  if(!r || r.status!==1 || r.blockNumber!==manifest.deploymentBlock || r.contractAddress!==manifest.contractAddress)throw Error("Bad deployment receipt");
+  config={contractAddress:getAddress(manifest.contractAddress),executor:getAddress(c.executorAddress),deploymentBlock:r.blockNumber,runtimeHash:runtimeHash(FACTORY,c.executorAddress,TREASURY)};
+ } finally {provider.destroy()}
+}else if(!demo){
+ // Compile verification only. Never emit or serve a transaction-enabled test build.
+ config={contractAddress:"0x0000000000000000000000000000000000000000",executor:null,deploymentBlock:0,runtimeHash:"0x"};
+}
+const {outputFiles}=await build({entryPoints:[resolve(base,"src/app.js")],bundle:true,loader:{".png":"dataurl",".jpg":"dataurl"},minify:true,write:false,format:"iife",target:"es2022",legalComments:"inline",
+ plugins:[{name:"mode",setup(b){
+  b.onResolve({filter:/^build:desk$/},()=>({path:resolve(base,demo?"src/demo.js":"src/live.js")}));
+  b.onResolve({filter:/^build:deployment$/},()=>({path:"config",namespace:"pinned"}));
+  b.onLoad({filter:/.*/,namespace:"pinned"},()=>({contents:"export const config="+JSON.stringify(config)+";export const abi="+JSON.stringify(artifact.abi)+";"}));
+ }}]});
+const code=outputFiles[0].text.replace(/<\/script/gi,"<\\/script");
+if(mode==="--test-build"){
+ if(!code.includes("eth_sendTransaction"))throw Error("Missing wallet code");
+ console.log("Wallet adapter compiled in memory only");
+ process.exit(0);
+}
+let html=readFileSync(resolve(base,"src/index.html"),"utf8");
+const css=readFileSync(resolve(base,"src/styles.css"),"utf8");
+if(demo){
+ if(/eth_sendTransaction|eth_requestAccounts|window\.ethereum|eth_sign|personal_sign/.test(code))throw Error("Unsafe preview");
+ html=html.replace("<title>QKSwap","<title>模拟预览 · QKSwap").replace("<head>",'<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; connect-src \'none\'; base-uri \'none\'; form-action \'none\'">');
+}
+const dir=resolve(base,demo?"docs":"release");
+mkdirSync(dir,{recursive:true});
+writeFileSync(resolve(dir,"index.html"),html.replace("<!-- STYLES -->",()=>"<style>"+css+"</style>").replace("<!-- SCRIPT -->",()=>"<script>"+code+"</script>"));
+console.log(demo?"Offline simulation":"Live wallet build",dir);
+

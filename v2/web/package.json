@@ -1,0 +1,16 @@
+{
+  "name": "qkswap-v2-dapp",
+  "private": true,
+  "type": "module",
+  "version": "2.0.0",
+  "scripts": {
+    "build": "node ../scripts/build-page.mjs",
+    "test": "node --test ../test/web.test.mjs"
+  },
+  "dependencies": {
+    "ethers": "6.16.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

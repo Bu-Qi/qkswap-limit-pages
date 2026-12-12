@@ -1,0 +1,21 @@
+{
+  "name": "qkswap-v2-limit",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node compile.mjs",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "watch": "node watch.mjs"
+  },
+  "dependencies": {
+    "ethers": "6.16.0"
+  },
+  "devDependencies": {
+    "ganache": "7.9.2",
+    "solc": "0.8.30"
+  }
+}
