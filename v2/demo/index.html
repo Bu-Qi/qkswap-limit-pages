@@ -442,6 +442,11 @@ h2{font-size:1.2rem}
 #body .reviewFunding+.primary{margin-top:2px}
 #modal[open] .dialogTop{position:sticky;top:-22px;z-index:2;background:var(--card);padding-block:8px;margin-block:0 8px}
 @media(max-width:900px){#modal[open] .dialogTop{top:-12px;background:#121d29}.funding{padding-top:10px}}
+
+nav a{display:flex;height:100%;align-items:center;font-size:.94rem;font-weight:600;color:var(--soft)}
+@media(min-width:901px) and (max-width:1030px){nav{gap:15px;margin-left:4px}.bar{gap:12px}.subtle span{display:none}}
+.mobNav .statsLink{flex:1;max-width:180px;height:55px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:#8fa4b9;font-size:.78rem}
+.mobNav .statsLink:hover{color:var(--mint)}
 </style>
 </head>
 <body>
@@ -465,7 +470,7 @@ h2{font-size:1.2rem}
 <header>
  <div class="bar">
   <a class="brand" href="#" aria-label="QKSwap 首页"><svg><use href="#qmark"/></svg>QKSwap</a>
-  <nav><button class="active" id="tradeNav">限价交易</button><button id="inviteNav">邀请奖励</button></nav>
+  <nav><button class="active" id="tradeNav">限价交易</button><button id="inviteNav">邀请奖励</button><!-- STATS NAV --></nav>
   <div class="grow"></div>
   <button class="subtle" id="helpButton" aria-label="交易说明"><svg><use href="#help"/></svg><span>交易说明</span></button>
   <span class="network"><i></i>QKI</span>
@@ -537,6 +542,7 @@ h2{font-size:1.2rem}
 <div class="mobNav" role="navigation" aria-label="手机导航">
  <button id="goTrade" aria-current="page"><svg><use href="#tradeMark"/></svg>交易</button>
  <button id="goOrders"><svg><use href="#ordersMark"/></svg>订单 <span id="mobCount" hidden></span></button>
+ <!-- STATS MOBILE -->
  <button id="goInvite"><svg><use href="#giftMark"/></svg>邀请</button>
 </div>
 <dialog id="modal"><div class="row dialogTop"><h2 id="modalTitle"></h2><button id="close" aria-label="关闭"><svg><use href="#x"/></svg></button></div><div id="body"></div></dialog>

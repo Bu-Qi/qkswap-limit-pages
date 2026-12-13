@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src https://rpc2.qkiscan.io; base-uri 'none'; form-action 'none'">
+<title>挂单统计 · QKSwap V2</title>
+<!-- STYLES -->
+</head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="mark" viewBox="0 0 40 40"><path fill="currentColor" fill-rule="evenodd" d="M20 2a17.5 17.5 0 1 0 8.9 32.57l-5.24-5.25A10.6 10.6 0 1 1 30 23.17l5.35 5.35A17.5 17.5 0 0 0 20 2Z"/><path d="M18.4 18.6h9.2L39 30v9.2L18.4 18.6Z" fill="currentColor"/></symbol>
+<symbol id="refreshIcon" viewBox="0 0 24 24"><path d="M4 4v6h6m-6 0a8 8 0 1 1 1 7"/></symbol>
+<symbol id="searchIcon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+<symbol id="downloadIcon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="closeIcon" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+<symbol id="lockIcon" viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 1 1 10 0v3M12 14v3"/><rect x="4" y="10" width="16" height="11" rx="3"/></symbol>
+</defs></svg>
+<header><div class="wrap flex">
+ <a class="brand" href="../"><svg><use href="#mark"/></svg>QKSwap</a><span class="version">V2</span>
+ <span class="readonly"><svg><use href="#lockIcon"/></svg>公开只读</span>
+ <a href="../" class="back"><svg><use href="#back"/></svg>限价交易</a>
+</div></header>
+<main class="wrap">
+ <div class="heading flex">
+  <div><h1>挂单统计</h1><div class="sub">QKI 主网 · 限价合约全部钱包</div></div>
+  <div class="auto flex"><label><input id="auto" type="checkbox" checked> 每 30 秒</label><button id="refresh"><svg><use href="#refreshIcon"/></svg>刷新</button></div>
+ </div>
+ <div class="sync flex" role="status"><i id="led"></i><span id="status">连接 QKI 节点…</span><span id="height"></span></div>
+ <div id="warning" hidden role="alert"></div>
+ <div id="loading" class="card">正在从部署区块核对全部订单…</div>
+ <div id="dashboard" hidden>
+  <section class="summary card" aria-label="订单概览">
+   <div id="metrics"></div><div id="bands" aria-hidden="true"></div><div id="legend"></div>
+  </section>
+  <section class="card inventory">
+   <div class="flex"><h2>待成交余量</h2><button id="showAssets" class="plain" aria-expanded="false">分币统计与费用 ＋</button></div>
+   <div id="inventory"></div>
+   <div id="assets" hidden></div>
+  </section>
+  <section class="card book" id="book">
+   <div class="bar flex"><div id="tabs"></div><button id="download" aria-label="导出筛选结果为 CSV"><svg><use href="#downloadIcon"/></svg>导出 CSV</button></div>
+   <div class="filters">
+    <label class="query"><svg><use href="#searchIcon"/></svg><input type="search" aria-label="搜索订单" id="query" placeholder="钱包地址、订单 ID、代币或交易哈希" autocomplete="off"></label>
+    <select id="pair" aria-label="交易对"><option value="">全部交易对</option></select>
+    <select id="state" aria-label="订单状态"></select>
+    <select id="sort" aria-label="排序"><option value="recent">最新挂单</option><option value="first">最早挂单</option><option value="due">到期时间升序</option></select>
+   </div>
+   <div class="scope flex"><span id="results"></span><label><input type="checkbox" id="risk"> 仅看资金或授权异常</label><button id="reset" class="plain">重置</button></div>
+   <div id="list"></div><div id="paging" class="flex" hidden><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div>
+  </section>
+  <details class="about"><summary>统计口径与数据来源</summary>
+   <p>从 V2 合约部署区块开始，按订单 ID 合并多次成交。待成交包括仍有效的未成交和部分成交订单，撤单与过期余量不再计入。截止时间按区块时间判定，页面均使用北京时间。</p>
+   <p>同一钱包卖出同一币种的所有有效余量合并检查。异常包括余额不足、授权不足或未能读取。试算只针对当前区块的整笔余量和最小可拆单，不代表执行服务一定会成交。</p>
+   <p>分币汇总按代币地址区分。服务费与邀请奖励按合约记录的扣费额统计，转账税可能减少实际收款。筛选只影响订单列表和 CSV 导出，顶部统计始终覆盖全部钱包。区块重组可能改变最近的结果。</p>
+  </details>
+ </div>
+ <footer><a id="contract" target="_blank" rel="noopener">限价合约 ↗</a><span id="since"></span><a href="https://github.com/Bu-Qi/qkswap-limit-pages/tree/main/v2" target="_blank" rel="noopener">GitHub 源码 ↗</a></footer>
+</main>
+<dialog id="detail"><div class="dialogTop flex"><h2>订单详情</h2><button id="close" aria-label="关闭"><svg><use href="#closeIcon"/></svg></button></div><div id="body"></div></dialog>
+<!-- SCRIPT -->
+</body></html>

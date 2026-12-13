@@ -1,6 +1,6 @@
 # QKSwap 限价交易 V2
 
-[打开主网 DApp](https://bu-qi.github.io/qkswap-limit-pages/v2/) · [无钱包模拟](https://bu-qi.github.io/qkswap-limit-pages/v2/demo/) · [查看已验证源码](https://scan.qki.dev/address/0xB85d22Cc24c906F88631c4FdDA608e1E52Ea6962?tab=contract) · [部署交易](https://scan.qki.dev/tx/0xda799b4bbf5bcc4ac5f2274e4f253d065aaa98b004cec713b76f5b2efbc209f7)
+[打开主网 DApp](https://bu-qi.github.io/qkswap-limit-pages/v2/) · [全部挂单统计](https://bu-qi.github.io/qkswap-limit-pages/v2/stats/) · [无钱包模拟](https://bu-qi.github.io/qkswap-limit-pages/v2/demo/) · [查看已验证源码](https://scan.qki.dev/address/0xB85d22Cc24c906F88631c4FdDA608e1E52Ea6962?tab=contract) · [部署交易](https://scan.qki.dev/tx/0xda799b4bbf5bcc4ac5f2274e4f253d065aaa98b004cec713b76f5b2efbc209f7)
 
 独立的 QKI 限价工具，直接使用 QKSwap V2 交易池。请在支持 EIP-1193 的 DApp 钱包中选择 QKI 网络。不要向合约直接转入资产。演示页使用虚拟余额、合成价格和示例邀请人，不会请求钱包签名。
 
@@ -24,6 +24,15 @@
 4. 可从“邀请”复制个人链接。链接中的 ref 参数会显示在挂单确认页，邀请人随订单固定。用户可以改填或清空，不允许下单地址自邀。
 5. 同一钱包可为同一交易对设置不同限价，逐笔签名挂单。确认框会合计同一卖出币种的有效订单和本次新增数量，每笔订单仍有独立的最低到账量、到期时间和撤单入口。
 6. “订单”可查看成交明细，也可撤掉剩余委托。撤单生效前仍可能先成交。撤单或到期不会自动清除授权，需另在钱包撤销。旧版订单与授权不会迁移。
+
+## 全部挂单统计
+
+手机端点底部的“统计”，电脑端点“挂单统计”。这是公开的只读页面，不需要连接钱包。数据仅覆盖此 V2 限价合约，从部署区块开始读取所有钱包的挂单、成交和撤单事件。页面在前台每 30 秒刷新，查看详情时保留所选区块的快照。支持手动刷新。
+
+- “待成交”列出还有效的未成交、部分成交订单。按卖出币种累加剩余数量，撤单和到期的剩余部分不计入。“全部挂单”保留所有历史订单，按订单 ID 统计。每次拆单分别计入成交次数。
+- 顶部是全局统计。可按交易对、状态、钱包、订单 ID、交易哈希等筛选列表，并导出筛选后的全部记录为 CSV。点“分币统计与费用”可查看成交量和费用分配。服务费取自链上事件，转账税可能降低收款方实收。
+- 资金检查按钱包和卖出币合并全部有效余量。可只看余额不足、授权不足或读取失败的订单。详情页按所选区块对整笔余量和合法的最小拆单做只读试算，结果只对应这个区块，不检查服务器排队情况或费用预算。
+- 数据源是公开 QKI RPC。首次核验链和合约代码，随后增量读取日志，对照同一区块的订单状态。区块重组会触发重读，核验失败时提示并保留上次成功结果。此页没有签名、撤单或代用户执行的入口。
 
 ## 多笔订单与授权管理
 
@@ -65,7 +74,7 @@ npm test
 node scripts/build-page.mjs --verified
 ```
 
-模拟页生成到 `web/docs/index.html`，主网页生成到 `web/release/index.html`。提交到 Pages 的同一构建结果分别是 `demo/index.html` 与 `index.html`。主网版本从 `deployments/qki.json` 读取参数，签名前核验钱包链 ID、地址与运行代码哈希。
+模拟页生成到 `web/docs/index.html`。使用 `--verified` 生成主网页 `web/release/index.html` 和统计页 `web/release/stats/index.html`。对应的 Pages 发布路径分别为 `demo/index.html`、`index.html` 和 `stats/index.html`。主网版本从 `deployments/qki.json` 读取参数，签名前核验钱包链 ID、地址与运行代码哈希。
 
 合约使用 Solidity 0.8.30+commit.73712a01、Istanbul、viaIR、200 次优化。检查 `contracts/QKSwapLimitOrders.sol` 和 `artifacts/standard-input.json`。构造参数依次为 Factory、执行钱包、平台收款地址。重新编译时须保留源文件相对路径。
 
