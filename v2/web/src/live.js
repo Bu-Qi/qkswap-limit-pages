@@ -5,6 +5,7 @@ import {CHAIN_ID,FACTORY,TREASURY,TOKENS,addressOf,units,missedLimit} from "./do
 import {createReader,call,checkDeployment,requirePair,limitABI,tokenABI,readToken,readableError} from "./chain.js";
 import {checkLucDebit,liveTax} from "./tax.js";
 import {coverage,planFunding,recheck} from "./funding.js";
+import {PoolHistory} from "./history.js";
 import {quoteOrder} from "./pricing.js";
 export const demo=false;
 export const demoRef="";
@@ -25,6 +26,7 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const clock=()=>Math.floor(Date.now()/1000);
 export class Desk {
  constructor(){
+  this.tape=new PoolHistory();
   this.account=null;this.tokens=Object.values(TOKENS);this.orders=[];this.rewards=[];this.contract=target;
   this.read=createReader(()=>this.account?window.ethereum:null);
   this.rpc=(method,params=[])=>window.ethereum.request({method,params});
@@ -79,8 +81,9 @@ export class Desk {
   if(t0!==a.address&&t0!==b.address)throw Error("交易池代币不匹配");
   const [rin,rout]=t0===a.address?[r0,r1]:[r1,r0];
   if(!rin||!rout)throw Error("直接交易池没有足够储备");
-  return {pair,rin,rout,block,taxRead:this.taxReader(block),spot:Number(units(rout,b.decimals))/Number(units(rin,a.decimals))};
+  return {pair,token0:t0,rin,rout,block,taxRead:this.taxReader(block),spot:Number(units(rout,b.decimals))/Number(units(rin,a.decimals))};
  }
+ history(...args){return this.tape.load(...args)}
  preview(o,market,manual) {
   return quoteOrder(o,market,liveTax(o,market,market.taxRead,manual));
  }

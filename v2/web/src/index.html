@@ -41,16 +41,35 @@
   <button id="reset"><svg><use href="#resetIcon"/></svg>重置</button>
  </section>
  <div class="workspace">
-  <section class="card chartCard" id="marketPanel">
-   <div class="row">
+  <section class="card chartCard expanded" id="marketPanel" aria-label="交易池行情">
+   <div class="chartHeading">
     <button id="tokenTitle" class="pair" aria-label="选择交易对"><span id="pairIcons"></span><span id="pairTitle">WQKI / USDT</span><svg><use href="#chevron"/></svg></button>
-    <div class="spans" id="period"><button data-span="1">1小时</button><button class="selected" data-span="24">1天</button><button data-span="168">7天</button></div>
-    <span id="liveSpan" hidden>本次会话</span>
+    <div class="ticker"><strong id="spot">—</strong><span id="unit">USDT</span><b id="change" hidden></b></div>
+    <button type="button" id="expandChart" aria-expanded="true" aria-label="收起 K 线" aria-controls="plot"><svg viewBox="0 0 64 28" id="spark" aria-hidden="true"></svg><span>K 线</span><svg><use href="#chevron"/></svg></button>
    </div>
-   <button type="button" id="expandChart" aria-expanded="false" aria-label="展开行情图"><svg viewBox="0 0 64 28" id="spark"></svg><svg><use href="#chevron"/></svg></button>
-   <div class="ticker"><strong id="spot">—</strong><span id="unit">USDT</span><b id="change">—</b></div>
-   <div id="chart" role="img" aria-label="交易池参考价格变化"></div>
-   <div class="legend"><span><i></i>池内价格</span><span id="triggerLegend" hidden><i></i>预计触发池价</span><span class="grow"></span><span id="quoteNote">池价未扣费</span></div>
+   <div id="plot">
+    <div class="chartTools">
+     <div class="spans" id="period" role="group" aria-label="K 线周期">
+      <button data-step="300">5分</button><button data-step="900" class="selected">15分</button><button data-step="3600">1小时</button><button data-step="14400">4小时</button>
+     </div>
+     <div class="viewTools">
+      <button id="candlestick" title="K 线" aria-label="K 线" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M7 2v4m0 10v5m10-18v6m0 9v4"/><rect x="4" y="6" width="6" height="10" rx="1"/><rect x="14" y="9" width="6" height="9" rx="1"/></svg></button>
+      <button id="trend" title="走势" aria-label="走势" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m2 17 6-7 5 4 8-10"/></svg></button>
+      <button id="largeChart" title="放大图表" aria-label="放大图表" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
+     </div>
+    </div>
+    <div id="barReadout">
+     <div class="barMeta"><time id="barTime">北京时间</time><span id="turnover">—</span></div>
+     <div class="barNumbers" id="ohlc"><span>开 <b>—</b></span><span>高 <b>—</b></span><span>低 <b>—</b></span><span>收 <b>—</b></span></div>
+    </div>
+    <div id="chart" tabindex="0" role="img" aria-label="K 线和成交额，左右键查看各周期"></div>
+    <div class="chartFoot">
+     <div class="markers"><span>池价</span><span id="triggerLegend" hidden></span></div>
+     <div class="zoomTools"><button id="zoomOut" aria-label="缩小 K 线" title="缩小">−</button><button id="zoomIn" aria-label="放大 K 线" title="放大">＋</button><button id="latest" title="回到最新并恢复缩放">复位</button></div>
+    </div>
+    <div class="chartStatus"><button id="dataHelp" aria-expanded="false" aria-controls="chartNotes">池价未扣费 <svg><use href="#help"/></svg></button><span id="historyState" role="status"></span><button id="retryHistory" hidden>重试</button></div>
+    <p id="chartNotes" hidden>按北京时间分段。开、高、低、收取自交易池储备比，不含交易费用。灰色短线表示本段池价没更新，成交额按兑换事件中计价币的数量统计。涨跌幅比较图内首根开盘与末根收盘。黄线表示当前最小可执行数量的预计触发池价，超出范围时用箭头提示。点按查看单根数据，左右拖动查看历史。</p>
+   </div>
   </section>
   <section class="card orderPanel" id="orderPanel">
    <div class="row panelTitle"><h1 id="orderTitle">限价挂单</h1><button class="textButton" id="termsHelp">费用说明<svg><use href="#help"/></svg></button></div>

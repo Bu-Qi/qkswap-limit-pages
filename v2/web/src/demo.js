@@ -1,4 +1,4 @@
-import {TOKENS,buildTerms,amountOf,ceil,unexpired,units} from "./domain.js";
+import {TOKENS,buildTerms,amountOf,ceil,unexpired,units,chartPrice} from "./domain.js";
 import {fixedTax,quoteOrder,quoteLot} from "./pricing.js";
 import {coverage,planFunding,recheck} from "./funding.js";
 import {findPart} from "../../lib/search.mjs";
@@ -39,6 +39,20 @@ export class Desk {
  async market(a,b){
   const p=this.pool(a,b),rin=p[a.address],rout=p[b.address];
   return {rin,rout,spot:Number(units(rout,b.decimals))/Number(units(rin,a.decimals))};
+ }
+ // A deterministic, clearly labelled offline market, absent from live builds.
+ async history(m,a,b,step,emit){
+  const end=now(),spot=chartPrice(m,a,b),events=[];
+  let seed=56073+step;
+  const random=()=>{seed=seed*16807%2147483647;return seed/2147483647};
+  const n=96*6,scale=.007*(step/900)**.23;
+  let price=spot;
+  for(let i=0;i<n;i++){
+   const time=end-Math.floor(step*i/6);
+   events.push({time,price,volume:2+random()**4*83});
+   price*=1+scale*((random()-.51)*.74+Math.sin(i*.068)*.07);
+  }
+  emit({start:end-96*step,end,events:events.reverse()});
  }
  preview(o,market) {return quoteOrder(o,market,demoTax(o))}
  async funding(t){

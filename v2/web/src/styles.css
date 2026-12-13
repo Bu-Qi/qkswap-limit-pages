@@ -12,7 +12,7 @@ svg{width:18px;height:18px;flex-shrink:0;display:inline-block;fill:none;stroke:c
 a{color:inherit;text-decoration:none}
 h1,h2,h3,p{margin:0}
 [hidden]{display:none!important}
-.row,.bar,nav,.brand,.inline,.account,.subtle,.network,.notice,.notice div,.notice strong,#reset,.pair,.spans,.ticker,.legend,.legend span,.picker,.opt label,.opt button,.textButton,.safety,.tabs,.lab strong,footer,.fee span{display:flex;align-items:center}
+.row,.bar,nav,.brand,.inline,.account,.subtle,.network,.notice,.notice div,.notice strong,#reset,.pair,.spans,.ticker,.picker,.opt label,.opt button,.textButton,.safety,.tabs,.lab strong,footer,.fee span{display:flex;align-items:center}
 .row,footer,.notice{justify-content:space-between;gap:10px}
 .grow{flex:1}
 header{border-bottom:1px solid #1b2530;background:#0c121a}
@@ -60,10 +60,6 @@ nav button.active:after,.tabs .chosen:after{content:"";position:absolute;bottom:
 #chart{height:244px;margin:8px -4px 8px 0;position:relative;touch-action:pan-y}
 #chart>svg{width:100%;height:100%;display:block;stroke:none;overflow:visible;font:12px/1.2 Arial,sans-serif}
 #chart .empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:var(--soft)}
-.legend{font-size:.81rem;gap:18px;color:var(--soft)}
-.legend span{gap:7px}
-.legend i{width:15px;border-top:2px solid var(--mint)}
-.legend span:nth-child(2) i{border-top:2px dashed var(--gold)}
 h1{font-size:1.25rem;font-weight:650}
 .panelTitle{margin-bottom:18px}
 .textButton svg{width:16px}
@@ -183,7 +179,7 @@ h2{font-size:1.2rem}
  .pair{font-size:.94rem;gap:6px}.pair>svg{display:none}#pairIcons .coin{width:26px}
  .spans button{min-width:auto;padding:4px 7px;font-size:.75rem}
  .ticker{margin-top:12px;gap:8px}.ticker strong{font-size:1.62rem}.ticker span{font-size:.875rem}
- #chart{height:155px;margin:5px 0 6px}.legend{gap:12px;font-size:.75rem}.legend #quoteNote{display:none}
+ #chart{height:155px;margin:5px 0 6px}
  .orderPanel{padding:17px 15px 14px}.panelTitle{margin-bottom:12px}
  .box{padding:13px}.sell{padding-bottom:18px}.coinRow input,.coinRow output{font-size:1.5rem}
  .picker{font-size:.875rem}.picker .coin{width:23px}.small,.opt{font-size:.875rem}
@@ -226,8 +222,7 @@ h2{font-size:1.2rem}
  #reset{padding:4px 2px}
  .workspace{gap:11px;margin-top:0!important}
  .card{border-radius:22px;border:1px solid #23313d;background:#101922}
- .chartCard{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 10px;padding:14px 16px;background:linear-gradient(114deg,#14222e,#0e2426 86%);border:1px solid #243a40;border-radius:17px}
- .chartCard>.row{display:contents}
+ .chartCard{position:relative;display:block;padding:14px 16px;background:linear-gradient(114deg,#14222e,#0e2426 86%);border:1px solid #243a40;border-radius:17px}
  .pair{grid-row:1;grid-column:1;gap:9px;font-size:.9rem;letter-spacing:0;color:#c5d1df;justify-self:start;max-width:100%;text-align:left}
  #pairTitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  #pairIcons .coin{width:22px;background:#1a252e}
@@ -239,14 +234,9 @@ h2{font-size:1.2rem}
  .ticker b{padding:3px 7px;font-size:.77rem;font-weight:570;border-radius:7px;color:#59edbf}
  .chartCard #expandChart{display:flex;align-items:center;justify-content:flex-end;gap:9px;grid-column:2;grid-row:1/3;width:111px;min-height:54px;color:var(--mint)}
  #expandChart svg:first-child{height:35px;width:78px}
- #expandChart svg+svg{width:16px;color:#b6c3d1}
- .expanded #expandChart svg+svg{transform:rotate(180deg)}
- .chartCard:not(.expanded) :is(.spans,#liveSpan,#chart,.legend){display:none}
- .expanded .spans,.expanded #liveSpan{grid-row:3;grid-column:1/-1;justify-self:start;margin:9px 0 6px}
- .expanded .spans button{font-size:.8125rem;padding:7px 12px}
- #liveSpan{font-size:.8125rem;color:var(--soft)}
- #chart{grid-column:1/-1;grid-row:4;height:174px;margin:0}
- .legend{grid-column:1/-1;grid-row:5}
+ #expandChart svg:last-child{width:16px;color:#b6c3d1}
+ .expanded #expandChart svg:last-child{transform:rotate(180deg)}
+
  .orderPanel{padding:15px 14px 14px;border-radius:20px}
  .panelTitle{margin:0 2px 12px}
  h1{font-size:1.125rem;font-weight:670;letter-spacing:.2px}
@@ -449,4 +439,142 @@ nav a{display:flex;height:100%;align-items:center;font-size:.94rem;font-weight:6
  .ticker:has(.usdtUnit){flex-wrap:wrap;column-gap:6px;row-gap:2px}
  .ticker .usdtUnit{display:inline;font-size:.76rem;line-height:1.4;align-self:center;margin:0;color:#a8bcd0}
  .ticker:has(.usdtUnit) strong{flex-shrink:0;max-width:100%}
+}
+/* Reserve candles and quote-side turnover */
+.chartHeading,.chartTools,.viewTools,.chartFoot,.markers,.markers span,.zoomTools,.chartStatus,.barNumbers,.barMeta,#dataHelp{display:flex;align-items:center}
+.chartHeading,.chartTools,.barMeta,.chartFoot,.barNumbers{justify-content:space-between}
+.chartHeading{gap:14px;min-width:0}
+.chartHeading .pair{min-width:0}
+#pairTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chartHeading .ticker{margin-top:0;flex-shrink:0}
+.chartHeading .ticker strong{font-size:1.72rem;letter-spacing:-.55px}
+.chartHeading .ticker span{font-size:.82rem;margin-bottom:5px}
+.chartHeading .ticker b{font-size:.8rem}
+#plot{min-width:0}
+.chartTools{margin:16px 0 11px;gap:8px;border-bottom:1px solid #25343f;padding:0 0 11px}
+#period{display:flex;gap:2px;background:#0c141e;border:1px solid #202f3c;padding:3px;border-radius:11px}
+#period button{font-weight:550;padding:6px 9px;border-radius:8px;font-size:.82rem;color:#a9bccf}
+#period button.selected{background:#1d3936;color:#73efd0}
+.viewTools,.zoomTools{gap:4px}
+.viewTools button,.zoomTools button{display:grid;place-items:center;color:#a7bacb;width:34px;height:34px;border-radius:8px}
+.viewTools svg{width:19px;height:19px}
+.viewTools button[aria-pressed=true],.zoomTools .away,.viewTools button:hover,.zoomTools button:not(:disabled):hover{background:#1e3434;color:var(--mint)}
+#largeChart{margin-left:6px;border:1px solid #314352}
+#barReadout{line-height:1.45}
+.barMeta,.barNumbers,.markers,.chartStatus{font-size:.79rem;color:var(--soft);font-variant-numeric:tabular-nums}
+.barMeta{gap:6px}
+#turnover{min-width:0;text-align:right;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#barTime{flex-shrink:0}
+.barNumbers{gap:8px;justify-content:flex-start;margin:6px 0 2px;column-gap:clamp(8px,1.4vw,24px)}
+.barNumbers b{font-weight:540;font-size:.875rem;color:#c9d9e7}
+.barNumbers.rise b{color:var(--mint)}
+.barNumbers.fall b{color:var(--red)}
+#chart{width:100%;height:clamp(262px,29vh,348px);margin:6px 0;cursor:crosshair;position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#chart:focus-visible{outline:1px solid #446b7a;outline-offset:3px;border-radius:5px}
+#chart:active{cursor:grabbing}
+#chart>svg{position:absolute;inset:0;font-size:11.5px;overflow:hidden}
+.chartFoot{gap:8px;margin-top:5px}
+.markers{gap:12px;flex-wrap:wrap;row-gap:1px}
+.markers span{gap:5px}
+.markers span:before{content:"";width:13px;border-top:2px dotted #48deb3}
+#triggerLegend{color:#efc07b}
+#triggerLegend:before{border-top:2px dashed var(--gold)}
+.zoomTools button{height:29px;width:31px;background:#172432;border:1px solid #273a49;font-size:1rem}
+.zoomTools #latest{width:48px;font-size:.77rem}
+.chartStatus{gap:8px;font-size:.74rem;margin-top:7px;color:#869caf}
+#dataHelp{color:#9aafc2;gap:4px;margin-right:auto;white-space:nowrap;min-height:23px}
+#dataHelp svg{width:14px;height:14px}
+#historyState.warn{color:#ffbc72}
+#retryHistory{color:var(--mint)}
+#chartNotes{font-size:.8rem;color:#a3b7c8;line-height:1.7;padding:9px 0}
+@media(max-width:1100px) and (min-width:901px){
+ .chartHeading .ticker strong{font-size:1.43rem}
+ .chartHeading .ticker{gap:6px}
+ .chartHeading .ticker b{font-size:.73rem;padding:3px 5px}
+ .barNumbers{justify-content:space-between;column-gap:4px}
+ .barNumbers b{font-size:.81rem}
+}
+@media(max-width:900px){
+ .chartHeading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 7px}
+ .chartHeading .ticker{margin-top:1px;gap:5px;flex-wrap:wrap}
+ .chartHeading .ticker strong{font-size:1.32rem}
+ .chartHeading .ticker span{margin:0}
+ .chartHeading .ticker b{font-size:.73rem;padding:2px 5px}
+ .chartCard #expandChart{gap:5px;width:auto;min-width:74px;font-size:.76rem}
+ #expandChart span{white-space:nowrap}
+ .chartCard #expandChart svg:first-child{width:55px;height:26px}
+ .chartCard:not(.expanded) #plot,.chartCard.expanded #expandChart svg:first-child{display:none}
+ .chartCard.expanded #expandChart{min-width:52px}
+ .chartCard .ticker b{white-space:nowrap}
+ .chartCard .ticker span{font-variant-numeric:tabular-nums}
+ #marketPanel.expanded{padding-bottom:9px}
+ .chartTools{padding-bottom:8px;margin:9px 0 7px;gap:6px}
+ #period{padding:2px;gap:1px}
+ #period button{font-size:.77rem;min-width:40px;padding:5px}
+ .viewTools{gap:1px}
+ .viewTools button{width:31px;height:31px}
+ .viewTools svg{width:17px;height:17px}
+ #largeChart{margin-left:4px}
+ .barNumbers,.barMeta,.markers,.chartStatus{font-size:.73rem}
+ .barNumbers{gap:5px;justify-content:space-between;margin-top:5px}
+ .barNumbers span{min-width:0;white-space:nowrap}
+ .barNumbers b{font-size:.77rem;letter-spacing:-.12px}
+ #chart{height:clamp(195px,25svh,250px);margin:4px 0}
+ #chart>svg{font-size:10.8px}
+ .markers{gap:7px;row-gap:1px}
+ .markers span{gap:4px}
+ .markers span:before{width:10px}
+ .zoomTools{gap:3px}
+ .zoomTools button{width:29px;height:28px}
+ .zoomTools #latest{width:39px;font-size:.73rem}
+ .chartStatus{margin-top:4px}
+}
+@media(max-width:415px){
+ .barNumbers span{display:grid;gap:0}
+}
+@media(max-width:380px){
+ #period button{font-size:.75rem;min-width:32px;padding:5px 4px}
+ .chartHeading .ticker strong{font-size:1.11rem}
+ .chartHeading .ticker b{font-size:.71rem}
+ .chartCard #expandChart svg:first-child{width:42px}
+ .chartCard #expandChart{gap:3px}
+ .barNumbers{gap:3px}
+ .barNumbers b{font-size:.75rem}
+ .chartHeading .ticker b{display:inline;font-size:.69rem}
+ .barMeta,.markers,.chartStatus{font-size:.7rem}
+ #chart>svg{font-size:10.3px}
+}
+body.chartOpen{overflow:hidden}
+body.chartOpen .mobNav{display:none}
+#marketPanel.large{position:fixed;inset:0;z-index:90;width:100%;height:100%;height:100dvh;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));border:0;border-radius:0;display:flex;align-items:stretch;overflow:auto;background:#0d1620;flex-direction:column}
+.large .chartHeading{display:flex;flex-wrap:wrap;gap:4px 10px}
+.large .chartHeading .ticker{flex-shrink:1}
+.large.chartCard #expandChart{display:none}
+.large #plot{flex:1 0 auto;min-height:0;display:flex;flex-direction:column}
+.large #chart{height:auto;min-height:180px;flex:1}
+@media(max-height:540px) and (orientation:landscape){
+ #marketPanel.large{padding-block:6px}
+ .large .chartHeading,.large .chartTools{width:auto}
+ .large .chartHeading .ticker strong{font-size:1.1rem}
+ .large .chartTools{margin:3px 0 4px;padding-bottom:4px}
+ .large #barReadout{display:flex;gap:15px;align-items:center;justify-content:space-between}
+ .large .barNumbers,.large .barMeta{margin:0;gap:9px}
+ .large #chart{min-height:127px}
+ .large #plot{min-height:0}
+ .large .chartStatus{font-size:.69rem;line-height:1.1}
+ .large .chartStatus,.large .chartFoot{margin:0}
+}
+
+@media(max-width:349px){
+ .chartHeading .ticker .usdtUnit{font-size:.69rem}
+ .chartHeading .ticker strong{font-size:1.04rem}
+ .chartCard.expanded #expandChart{min-width:41px}
+ .chartHeading .ticker b{padding-inline:4px}
+ .barMeta,.chartStatus{font-size:.68rem}
+ #period button{min-width:30px}
+}
+@media(min-width:901px) and (max-width:980px){
+ .barNumbers{display:grid;grid-template-columns:repeat(4,1fr)}
+ .barNumbers span{display:grid}
+ .chartHeading{flex-wrap:wrap}
 }

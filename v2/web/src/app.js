@@ -3,7 +3,7 @@ import cctIcon from "../icons/cct.png";
 import lucIcon from "../icons/luc.jpg";
 import {Desk,demo,demoRef} from "build:desk";
 import {TOKENS,buildTerms,units,ceil,fees,amountOf,percent,priceOf,unitPrice,chartPrice,pricePair,readablePrice,short,addressOf,ZERO,unexpired,TREASURY,EXPLORER} from "./domain.js";
-import {draw,mockSeries} from "./chart.js";
+import {createChart} from "./chart.js";
 import {customToken,parseTax} from "./pricing.js";
 import {planFunding,reviewFunding} from "./funding.js";
 import {referencePools,feeEstimates} from "./fee-values.js";
@@ -25,7 +25,7 @@ const coin=t=>{
  if(t.address===TOKENS.USDT.address)return '<i class="coin usdt"><svg viewBox="0 0 30 30"><path fill="#fff" d="M4 4h22v5h-8.4v3.4C24 12.7 29 14 29 16s-5 3.4-11.4 3.7V27h-5.2v-7.3C6 19.4 1 18 1 16s5-3.3 11.4-3.6V9H4zm8.4 9.4C6.7 13.6 3.3 14.7 3.3 16c0 1.4 5.1 2.5 11.7 2.5S26.7 17.4 26.7 16c0-1.3-3.5-2.4-9.1-2.6v3.1h-5.2z"/></svg></i>';
  return '<i class="coin cct">'+escape(t.symbol[0])+'</i>';
 };
-let desk=new Desk(),from=TOKENS.WQKI,to=TOKENS.USDT,span=24,series=[],tab="open",market=null,balance=null,terms=null,loading=false,selection=0;
+let desk=new Desk(),from=TOKENS.WQKI,to=TOKENS.USDT,tab="open",market=null,balance=null,terms=null,loading=false,selection=0;
 let ref=new URLSearchParams(location.search).get("ref")??(demo?demoRef:"");
 let timer,queue=0;
 const log=message=>{txt("toast",message);$("toast").hidden=false;clearTimeout(timer);timer=setTimeout(()=>$("toast").hidden=true,4500)};
@@ -55,34 +55,8 @@ function renderPair(){
  txt("priceUnit",quote.symbol);txt("unit",quote.symbol);
  $("unit").classList.toggle("usdtUnit",buy||sell);
 }
-function renderPrice(){
- if(!market){txt("spot","—");$("change").hidden=true;series=[]}
- else{
-  const spot=chartPrice(market,from,to);
-  txt("spot",Number(spot.toPrecision(7)).toString());
-  if(demo)series=mockSeries(spot,span);
-  else{series.push({v:spot,t:Date.now()});if(series.length>250)series.shift()}
-  const rate=(spot/series[0].v-1)*100;
-  txt("change",(rate>=0?"+":"")+rate.toFixed(2)+"%");$("change").classList.toggle("down",rate<0);$("change").hidden=series.length<2;
- }
- redraw();
-}
-function redraw(){
- draw($("chart"),series,trigger,span,demo);
- const n=series.length;
- if(n>1){
-  const l=Math.min(...series.map(p=>p.v)),h=Math.max(...series.map(p=>p.v));
-  const pts=series.filter((p,i)=>i%Math.max(1,Math.floor(n/27))===0||i===n-1);
-  $("spark").innerHTML='<polyline stroke="currentColor" stroke-width="2" fill="none" points="'+pts.map((p,i)=>((60*i/(pts.length-1))+2).toFixed(2)+','+(24-20*(p.v-l)/(h-l||1)).toFixed(2)).join(" ")+'"/>';
- }else $("spark").innerHTML='<use href="#chartMark" x="35" width="24" height="24"/>';
-}
-$("expandChart").onclick=()=>{
- const expanded=$("marketPanel").classList.toggle("expanded");
- $("expandChart").setAttribute("aria-expanded",String(expanded));
- $("expandChart").setAttribute("aria-label",expanded?"收起行情图":"展开行情图");
- redraw();
-};
-new ResizeObserver(redraw).observe($("chart"));
+const chart=createChart(desk,demo,()=>safe(refreshMarket));
+function renderPrice(failed=false){chart.update(market,from,to,failed)}
 // Tax estimates only live in this tab, scoped by pair, direction and leg.
 const manualRates=new Map();
 const pairKey=(a,b)=>a.address+"/"+b.address;
@@ -98,7 +72,7 @@ for(const id of ["sellRate","buyRate"])$(id).oninput=()=>{
  manualRates.set(pairKey(from,to),{sell:$("sellRate").value,buy:$("buyRate").value});
  update();
 };
-let expandedQuote=false,priorDraft="",preview=null,quoteTimer,quoteVersion=0,quotePending=false,quoteError="",trigger=0;
+let expandedQuote=false,priorDraft="",preview=null,quoteTimer,quoteVersion=0,quotePending=false,quoteError="";
 function draft(amount){
  if(terms)return {...terms,from,to};
  // A price is not required to show a quote. Never use these display-only
@@ -112,10 +86,7 @@ function paintPreview(q,error=""){
  if(expander)expandedQuote=expander.open;
  $("pricing").removeAttribute("aria-busy");
  preview=q;quoteError=error;
- const target=q?.lots.at(-1)?.trigger;
- trigger=Number(target||0);
- const spot=market?chartPrice(market,from,to):0;
- $("triggerLegend").hidden=!(trigger>0 && trigger<spot*1.18 && trigger>spot*.82);
+ chart.setTrigger(Number(q?.lots.at(-1)?.trigger||0),pricePair(from,to).buy);
  $("pricing").hidden=!q&&!error;
  if(q)$("pricing").innerHTML=quoteView(q,{open:expandedQuote});
  else $("pricing").innerHTML=error?'<div class="estimateNote caution">'+escape(error)+'</div>':"";
@@ -125,7 +96,6 @@ function paintPreview(q,error=""){
  if(blocked)txt("submit","当前转账方式不兼容");
  else txt("submit",loading?"处理中…":!desk.account?"连接钱包":demo?"模拟挂单":"检查并挂单");
  $("submit").disabled=loading||!!(desk.account&&(!terms||!$("formError").hidden||!market||blocked||quotePending));
- redraw();
 }
 function scheduleQuote(amount){
  const id=++quoteVersion;
@@ -307,14 +277,14 @@ async function refreshMarket(){
  });
  if(!market)log(p.reason?.message||"无直连交易池");
  if(b.status==="rejected")log("余额查询失败，请检查网络");
- renderPrice();update();
+ renderPrice(p.status==="rejected");update();
 }
 async function refresh(){
  await refreshMarket();await desk.sync();renderOrders();
 }
 async function changePair(a,b){
  if(loading)return;
- selection++;from=a;to=b;market=null;balance=null;funding=null;feeMarkets=null;series=[];
+ selection++;from=a;to=b;market=null;balance=null;funding=null;feeMarkets=null;
  $("price").value="";$("amount").value="";
  renderPair();renderPrice();update();
  await refreshMarket();
@@ -481,7 +451,6 @@ async function scenario(kind){
  }
  txt("result",note);await refresh();
 }
-$("period").onclick=e=>{if(e.target.dataset.span){span=+e.target.dataset.span;for(const b of $("period").children)b.classList.toggle("selected",+b.dataset.span===span);renderPrice()}};
 $("account").onclick=()=>busy(connect);$("helpButton").onclick=$("termsHelp").onclick=explain;
 $("inviteNav").onclick=$("mobileInvite").onclick=()=>safe(invite);
 $("tradeNav").onclick=()=>$("orderPanel").scrollIntoView({block:"nearest",behavior:"smooth"});
@@ -507,8 +476,7 @@ if(demo){
  for(const [id,kind] of [["testQuote","normal"],["thin","thin"],["full","full"]])$(id).onclick=()=>busy(()=>scenario(kind));
  setInterval(renderOrders,15000);
 }else{
- $("notice").hidden=$("lab").hidden=$("period").hidden=true;
- $("liveSpan").hidden=false;$("liveSpan").textContent="本次会话";
+ $("notice").hidden=$("lab").hidden=true;
  document.querySelector(".workspace").style.marginTop="22px";
  txt("networkStatus","QKI 主网 · "+short(desk.contract));txt("accountLabel","连接钱包");
  txt("security","资金留在钱包 · 成交时按限价校验实收");
