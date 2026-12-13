@@ -5,6 +5,8 @@ import {Desk,demo,demoRef} from "build:desk";
 import {TOKENS,buildTerms,units,ceil,fees,amountOf,percent,priceOf,short,addressOf,ZERO,unexpired,TREASURY,EXPLORER} from "./domain.js";
 import {draw,mockSeries} from "./chart.js";
 import {customToken,parseTax} from "./pricing.js";
+import {planFunding,reviewFunding} from "./funding.js";
+import {referencePools,feeEstimates} from "./fee-values.js";
 import {quoteView,diagnosticView} from "./quote-view.js";
 
 const $=id=>document.getElementById(id);
@@ -166,6 +168,91 @@ async function inspectOrder(o){
   }
  }catch{el.textContent="暂时无法读取交易池或税费，请稍后刷新"}
 }
+let funding=null,feeMarkets=null;
+function feeReferences(o,pools=feeMarkets){
+ if(!pools)return "";
+ const {fee}=fees(o,o.amountIn);
+ return '<div class="feeRefs"><strong>服务费参考等值</strong>'+
+  feeEstimates(fee,pools).map(r=>row(r.asset.symbol,r.value)).join("")+
+  '<small>按直连池现价折算，未扣转账税、兑换费和价格影响。仅收 '+escape(o.from.symbol)+'，不另扣其他代币。</small></div>';
+}
+function renderFunding(){
+ $("funding").hidden=!desk.account;
+ $("funding").classList.toggle("short",!!funding?.shortfall);
+ const status=!funding?"重新读取授权":funding.shortfall?"原单授权缺口 "+shortVal(funding.shortfall,from):
+  funding.count?funding.count+" 笔挂单占用 "+shortVal(funding.reserved,from):"剩余授权 "+shortVal(funding.allowance,from);
+ txt("reserved",status+" "+from.symbol);
+ $("feeRefs").hidden=$("feeDetails").hidden||!terms;
+ $("feeRefs").innerHTML=terms?feeReferences({...terms,from}):"";
+}
+function fundingRows(f,a){
+ return row("钱包余额",label(f.balance,a))+row(f.count+" 笔有效挂单",label(f.reserved,a))+
+  row("还可挂单",label(f.free,a))+row("当前授权",label(f.allowance,a))+
+  (f.shortfall?row("旧单授权缺口",label(f.shortfall,a)):row("未占用授权",label(f.unused,a)));
+}
+function signatureInfo(plan,a){
+ if(!plan.steps.length)return '<div class="positive">现有授权足够，无需再次授权。</div>';
+ return row("新授权总额",label(plan.target,a))+
+  (plan.steps.length===2?'<div class="caution">需先清零，再授权新总额。期间原单暂时无法成交。如果中途退出，请在授权管理中补足额度。</div>':
+  '<div class="positive">只需一次授权，后续挂单可复用剩余额度。</div>');
+}
+async function manageFunding(a){
+ if(loading||!desk.account)return;
+ modal("授权管理",'<div id="manageFunding">正在核对 '+escape(a.symbol)+' 挂单和授权…</div>');
+ const box=$("manageFunding");
+ const f=await desk.funding(a);
+ if(!box.isConnected||!$("modal").open)return;
+ if(from.address===a.address){funding=f;balance=f.free;update()}
+ const canRestore=f.shortfall>0n&&f.balance>=f.reserved;
+ const plan=canRestore?planFunding(f):null;
+ box.innerHTML=row("卖出币种",a.symbol)+fundingRows(f,a)+
+  '<p>同一卖出币的订单共享授权。这里只预留未成交量，资金仍在钱包。撤单或到期后，额度可用于新的挂单。</p>'+
+  (demo?"":row("代币合约",a.address)+row("授权对象",desk.contract))+
+  (canRestore?signatureInfo(plan,a)+btn("restore",demo?"模拟补足原单授权":"仅补足原单授权"):
+   f.balance<f.reserved?'<div class="caution">钱包余额不足以覆盖原单，请先核对剩余数量。</div>':
+   '<div class="positive">当前授权已覆盖现有挂单。</div>');
+ if(canRestore)$("restore").onclick=()=>busy(async()=>{
+  close();
+  try{await desk.restore(a,plan,log);log("已核对原单授权，未新增挂单")}
+  finally{await refresh()}
+ });
+}
+$("funding").onclick=()=>safe(()=>manageFunding(from));
+function reviewBox(o){
+ return '<section class="reviewFunding"><strong>多单授权 · '+escape(o.from.symbol)+'</strong><div id="reviewPlan">正在读取授权和余量…</div></section>';
+}
+async function reviewOrder(o,button){
+ const el=$("reviewPlan");
+ button.disabled=true;
+ try{
+  const f=await desk.funding(o.from);
+  if(!el.isConnected||!$("modal").open)return;
+  const initial=planFunding(f,o.amountIn);
+  el.innerHTML=row("原单剩余",label(f.reserved,o.from))+row("本次新增",label(o.amountIn,o.from))+
+   row("合计需要",label(initial.required,o.from))+row("当前授权",label(f.allowance,o.from))+
+   (f.allowance<f.balance && initial.required<f.balance?'<details><summary>预留后续挂单额度（可选）</summary>'+
+   '<label for="authCap">自定授权总额，含已有挂单和本次订单</label><input id="authCap" autocomplete="off" inputmode="decimal" maxlength="64" class="field" placeholder="留空按合计需要授权">'+
+   '<small>最高 '+escape(label(f.balance,o.from))+'。预留额度不会自动挂单，可在钱包中撤销。</small></details>':"")+
+   '<div id="signSteps"></div>';
+  const input=$("authCap"),steps=$("signSteps");
+  const calculate=()=>{
+   try{
+    const plan=reviewFunding(f,o.amountIn,o.from,input?.value);
+    if(plan.custom&&plan.target<f.allowance)throw Error("当前授权已更高。降低授权请在钱包里操作。");
+    button.plan=plan;
+    steps.innerHTML=signatureInfo(plan,o.from);
+    button.disabled=false;
+    button.textContent=demo?"确认模拟挂单":plan.steps.length===2?"清零、授权并挂单":plan.steps.length?"授权并挂单":"仅确认挂单";
+   }catch(e){
+    button.plan=null;button.disabled=true;
+    steps.innerHTML='<span class="errorText">'+escape(e.message)+'</span>';
+   }
+  };
+  if(input)input.oninput=calculate;
+  calculate();
+ }catch(e){if(el.isConnected)el.textContent=e.message||"授权读取失败，请刷新"}
+}
+
 function update(){
  const a=$("amount").value.trim(),p=$("price").value.trim();
  const split=$("split").checked;
@@ -175,7 +262,8 @@ function update(){
  terms=null;let warning="";
  try{
   terms=buildTerms({amount:a,price:p,from,to,ref,maker:desk.account,maxParts:split?Number($("parts").value):1});
-  if(balance!==null && balance<terms.amountIn)warning="当前卖出余额不足";
+  if(balance!==null && balance<terms.amountIn)warning="扣除同币种未成交量后，可挂单余额不足";
+  if(desk.account&&!funding)warning="未能核实余额及已有挂单，请刷新授权管理";
  }catch(e){if(a&&p)warning=e.message}
  try{for(const rate of Object.values(manualRates.get(pairKey(from,to))||{}))parseTax(rate)}
  catch(e){warning=e.message}
@@ -192,15 +280,21 @@ function update(){
   txt("feeValue",label(f.fee,from));
   $("feeDetails").innerHTML=row("平台",label(f.platform,from))+row("邀请人",label(f.reward,from))+row("扣除服务费后",label(f.net,from))+(split?row("最小单笔",label(terms.minFill,from)):"");
  }else{txt("feeValue","—");txt("feeDetails","请填写数量与价格")}
- scheduleQuote(a);
+ renderFunding();scheduleQuote(a);
  $("max").disabled=balance===null;
  for(const b of $("pct").children)b.disabled=balance===null;
 }
 async function refreshMarket(){
  const key=++queue;
- const [p,b]=await Promise.allSettled([desk.market(from,to),desk.balance(from)]);
+ const a=from,z=to;
+ const [p,b]=await Promise.allSettled([desk.market(a,z),desk.account?desk.funding(a):null]);
  if(key!==queue)return;
- market=p.status==="fulfilled"?p.value:null;balance=b.status==="fulfilled"?b.value:null;
+ market=p.status==="fulfilled"?p.value:null;funding=b.status==="fulfilled"?b.value:null;
+ balance=funding?.free??null;
+ feeMarkets=null;
+ if(market)referencePools(a,z,market,(...args)=>desk.market(...args)).then(pools=>{
+  if(key===queue){feeMarkets=pools;renderFunding()}
+ });
  if(!market)log(p.reason?.message||"无直连交易池");
  if(b.status==="rejected")log("余额查询失败，请检查网络");
  renderPrice();update();
@@ -210,7 +304,7 @@ async function refresh(){
 }
 async function changePair(a,b){
  if(loading)return;
- selection++;from=a;to=b;market=null;balance=null;series=[];
+ selection++;from=a;to=b;market=null;balance=null;funding=null;feeMarkets=null;series=[];
  $("price").value="";$("amount").value="";
  renderPair();renderPrice();update();
  await refreshMarket();
@@ -246,7 +340,7 @@ function referral(){
  if(demo)$("sampleRef").onclick=()=>apply(demoRef);
 }
 function explain(){
- modal("交易与费用说明",'<b>按实际到账判断限价</b><p>卖出数量含服务费。每次成交，钱包实际收到的买入代币都要达到该笔限价。池内价格仅供参考，兑换手续费、代币税与价格影响都会改变实际到手数量。</p><b>如何看触发池价</b><p>比较的是同一交易池的价格。预计实收价按本笔卖出总量计算，已扣服务费、池内费用和可估算的代币税。金色虚线对应最小可拆单或整笔的预计触发池价。池子深度或税率变化后需重新试算。</p><b>代币税</b><p>CCT 按转出地址读取税费，税率与本池价格联动时不显示固定触发价。LUC 额外扣款可能使合约无法执行。自定义税率只用于本页试算，不会改变合约限价或授权金额。</p><b>仅在成交时扣费</b><p>卖出 1,000 个代币时，服务费为 10 个。有邀请人时平台得 8 个，邀请人得 2 个，剩余 990 个直接从钱包转给池子。没有邀请人时平台得 10 个。转账税可能减少各方实收。</p><b>自动拆单</b><p>优先尝试整单。整单不满足限价时，寻找符合限价的部分。最多 5 笔代表每笔至少卖出总量的五分之一。余量小于最小单笔时不会强行成交。</p><b>授权和撤单</b><p>资金保留在钱包。实盘由下单钱包支付授权、挂单及撤单 Gas，执行钱包支付成交 Gas。撤单仅取消剩余数量，代币授权需在钱包单独撤销。到价后仍受可用余额、网络与池子深度影响。</p>'+(demo?"":row("平台收款",TREASURY)+row("限价合约",desk.contract)));
+ modal("交易与费用说明",'<b>按实际到账判断限价</b><p>卖出数量含服务费。每次成交，钱包实际收到的买入代币都要达到该笔限价。池内价格仅供参考，兑换手续费、代币税与价格影响都会改变实际到手数量。</p><b>如何看触发池价</b><p>比较的是同一交易池的价格。预计实收价按本笔卖出总量计算，已扣服务费、池内费用和可估算的代币税。金色虚线对应最小可拆单或整笔的预计触发池价。池子深度或税率变化后需重新试算。</p><b>代币税</b><p>CCT 按转出地址读取税费，税率与本池价格联动时不显示固定触发价。LUC 额外扣款可能使合约无法执行。自定义税率只用于本页试算，不会改变合约限价或授权金额。</p><b>仅在成交时扣费</b><p>卖出 1,000 个代币时，服务费为 10 个。有邀请人时平台得 8 个，邀请人得 2 个，剩余 990 个直接从钱包转给池子。没有邀请人时平台得 10 个。转账税可能减少各方实收。</p><b>自动拆单</b><p>优先尝试整单。整单不满足限价时，寻找符合限价的部分。最多 5 笔代表每笔至少卖出总量的五分之一。余量小于最小单笔时不会强行成交。</p><b>多笔挂单和授权</b><p>可按不同价格分别挂单。所有卖出同一代币的订单共享授权，可用余额会减去未成交余量。默认只申请新旧订单合计需要的额度，也可在确认时填写有限的授权总额。授权不足时先清零再重设，期间原单暂停成交。中途取消可用授权管理补足。手续费按卖出币扣除，折算金额只供参考。</p><b>撤单</b><p>资金保留在钱包。实盘由下单钱包支付授权、挂单及撤单 Gas，执行钱包支付成交 Gas。撤单仅取消剩余数量，代币授权需在钱包单独撤销。到价后仍受可用余额、网络与池子深度影响。</p>'+(demo?"":row("平台收款",TREASURY)+row("限价合约",desk.contract)));
 }
 async function invite(){
  if(!desk.account){await connect();if(!desk.account)return}
@@ -274,17 +368,22 @@ function submit(){
  if(!terms || loading || !market || quotePending || $("submit").disabled)return;
  const o={...terms,from,to},duration=+$("expiry").value;
  const current=selection;
- modal("确认"+(demo?"模拟":"限价")+"挂单",summary(o)+
+ modal("确认"+(demo?"模拟":"限价")+"挂单",summary(o)+feeReferences(o)+
   (preview?quoteView(preview):'<div class="estimateNote caution">'+escape(quoteError||"无法估算税费，请自行核实")+'</div>')+
   row("有效期",$("expiry").selectedOptions[0].textContent)+
   (o.referrer!==ZERO?row("邀请人",o.referrer):"")+
   (demo?'<p>只使用模拟余额。达标后会直接模拟成交，未达标的部分将保留。</p>':row("合约",desk.contract)+row("卖出代币",from.address)+row("买入代币",to.address)+'<p>请核对代币、授权上限和钱包显示的 Gas。撤单后如需清除授权，请在钱包单独操作。</p>')+
-  btn("confirmOrder",demo?"确认模拟挂单":"继续到钱包"));
- $("confirmOrder").onclick=()=>busy(async()=>{
+  reviewBox(o)+btn("confirmOrder","正在核对授权…"));
+ const confirm=$("confirmOrder");
+ reviewOrder(o,confirm);
+ confirm.onclick=()=>busy(async()=>{
+  if(!confirm.plan||confirm.disabled)return;
   if(current!==selection)throw Error("交易对已更改，请重新检查");
   close();
   const {from:a,to:b,...data}=o;
-  const placed=await desk.place(data,a,b,duration,log);
+  let placed;
+  try{placed=await desk.place(data,a,b,duration,log,confirm.plan)}
+  catch(error){await refreshMarket().catch(()=>{});throw error}
   tab="open";let outcome;
   if(demo)outcome=await desk.match(placed,"normal");
   if(outcome&&!placed.remaining)tab="history";
@@ -302,8 +401,12 @@ function detail(o){
   (active?'<section id="orderEstimate" aria-live="polite">正在查询当前池价…</section>'+(!demo?btn("reloadQuote","刷新订单和试算","secondary"):""):"")+
   summary(o)+row("累计卖出",label(sold,o.from))+row("实际到账",label(o.received,o.to))+row(o.cancelled?"已撤销数量":"未成交数量",label(o.remaining,o.from))+row("到期时间",new Date(o.deadline*1000).toLocaleString("zh-CN"))+
   (o.referrer!==ZERO?row("邀请人",o.referrer):"")+o.fills.map((f,i)=>'<hr style="border:0;border-top:1px solid #314150"><b>第 '+(i+1)+' 笔</b>'+row("卖出",label(f.part,o.from))+row("实收",label(f.out,o.to))+row("服务费",label(f.fee,o.from))+row("邀请奖励",label(f.reward,o.from))+(f.hash?'<a target="_blank" rel="noopener" class="positive" href="'+EXPLORER+'/tx/'+escape(f.hash)+'">查看交易</a>':"")).join("")+
+  (active?btn("manageThis","管理 "+o.from.symbol+" 授权","secondary"):"")+
   (demo&&unexpired(o,now())?btn("chooseThis","对本单模拟行情"):""));
- if(active)inspectOrder(o);
+ if(active){
+  inspectOrder(o);
+  $("manageThis").onclick=()=>safe(()=>manageFunding(o.from));
+ }
  if($("reloadQuote"))$("reloadQuote").onclick=()=>safe(async()=>{
   const refreshButton=$("reloadQuote");
   refreshButton.disabled=true;
@@ -336,7 +439,7 @@ function renderOrders(){
   html+='<div class="listRow"><button data-info="'+i+'"><strong>'+escape(o.from.symbol+' / '+o.to.symbol)+'</strong><small>'+escape(f?o.from.symbol:shortVal(o.amountIn,o.from)+" "+o.from.symbol)+'</small></button>';
   if(f)html+='<span data-label="卖出数量">'+shortVal(f.part,o.from)+'</span><span>'+escape(shortVal(f.out,o.to)+" "+o.to.symbol)+'</span><span>费 '+shortVal(f.fee,o.from)+'</span>';
   else html+='<span data-label="净限价">'+num(priceOf(o,o.from,o.to))+'</span><div>'+ratio+'%<div class="progress"><i style="width:'+ratio+'%"></i></div></div><span class="'+(o.cancelled?"":active&&!ratio?"caution":"positive")+'">'+status+'</span>';
-  html+=!f&&active?'<div class="orderActions"><button class="review" data-info="'+i+'">试算</button><button data-cancel="'+i+'">撤单</button></div>':'<button data-info="'+i+'">详情</button></div>';
+  html+=!f&&active?'<div class="orderActions"><button class="review" data-info="'+i+'">试算</button><button data-cancel="'+i+'">撤单</button></div></div>':'<button data-info="'+i+'">详情</button></div>';
  });
  $("list").innerHTML=rows.length?html:'<div class="empty">'+(!desk.account?"连接钱包后查看委托":isFill?"暂无成交明细":tab==="open"?"当前没有待成交挂单":"暂无历史订单")+'</div>';
  for(const e of $("list").querySelectorAll("[data-info]"))e.onclick=()=>detail(rows[+e.dataset.info].o);
@@ -362,7 +465,7 @@ $("account").onclick=()=>busy(connect);$("helpButton").onclick=$("termsHelp").on
 $("inviteNav").onclick=$("mobileInvite").onclick=()=>safe(invite);
 $("tradeNav").onclick=()=>$("orderPanel").scrollIntoView({block:"nearest",behavior:"smooth"});
 $("refButton").onclick=referral;
-$("feeToggle").onclick=()=>{const details=$("feeDetails");details.hidden=!details.hidden;$("feeToggle").setAttribute("aria-expanded",String(!details.hidden))};
+$("feeToggle").onclick=()=>{const details=$("feeDetails");details.hidden=!details.hidden;$("feeToggle").setAttribute("aria-expanded",String(!details.hidden));renderFunding()};
 $("reset").onclick=()=>{modal("重置模拟环境","<p>恢复初始挂单和虚拟余额，清除本次预览的模拟交易记录。</p>"+btn("doReset","重置模拟数据"));$("doReset").onclick=()=>{close();location.reload()}};
 $("sellToken").onclick=$("tokenTitle").onclick=()=>picker(true);$("buyToken").onclick=()=>picker(false);
 $("swap").onclick=()=>safe(()=>changePair(to,from));

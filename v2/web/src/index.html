@@ -64,6 +64,7 @@
     <div class="row small"><span>最低到账</span><span>按钱包实收</span></div>
     <div class="row coinRow"><output id="receive" for="price amount">—</output><button class="picker" id="buyToken"></button></div>
    </div>
+   <button id="funding" class="funding" type="button" hidden><span id="reserved"></span><span>授权管理<svg><use href="#chevron"/></svg></span></button>
    <div class="limit">
     <div class="row small"><label for="price" id="priceLabel">限价</label><button id="atMarket">参考净价</button></div>
     <div class="row priceBox"><input id="price" inputmode="decimal" aria-label="限价" autocomplete="off" placeholder="0.00" maxlength="58"><span id="priceUnit"></span></div>
@@ -79,6 +80,7 @@
    <div class="row opt"><label for="refButton"><svg><use href="#user"/></svg>邀请人</label><button id="refButton"><span id="refText">未填写</span><svg><use href="#chevron"/></svg></button></div>
    <button class="row fee" id="feeToggle" aria-expanded="false"><span>服务费 1% <svg><use href="#chevron"/></svg></span><strong id="feeValue">—</strong></button>
    <div id="feeDetails" hidden></div>
+   <div id="feeRefs" hidden></div>
    <p class="taxInfo" id="taxInfo" hidden></p>
    <p id="formError" role="alert" hidden></p>
    <button id="submit" class="primary">模拟挂单</button>

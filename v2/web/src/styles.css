@@ -416,3 +416,22 @@ h2{font-size:1.2rem}
  .ticker b{display:none}
  .estimateRow b{font-size:.72rem;letter-spacing:-.36px}
 }
+
+.funding{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;text-align:left;color:#a4b8ca;font-size:.8rem;padding:9px 3px 0}
+.funding>span:first-child{overflow-wrap:anywhere}
+.funding>span:last-child{display:inline-flex;align-items:center;color:var(--mint);gap:2px;flex-shrink:0}
+.funding.short>span:first-child{color:var(--gold)}
+.funding svg{transform:rotate(-90deg);width:14px}
+.funding+.limit{margin-top:11px}
+.feeRefs,.reviewFunding{font-size:.84rem;line-height:1.6;background:#13232f;padding:11px 13px;margin:8px 0 12px;border-radius:12px;border:1px solid #263c49;overflow-wrap:anywhere}
+.feeRefs strong,.reviewFunding strong{display:block;font-weight:600;margin-bottom:6px;color:#dfebf8}
+#body :is(.feeRefs,.reviewFunding) .row,.feeRefs .row{padding:2px 0;color:var(--soft)}
+.feeRefs .row b{font-weight:530;color:var(--fg)}
+.feeRefs small,.reviewFunding small{display:block;font-size:.79rem;margin-top:7px;color:var(--soft)}
+.reviewFunding details,.reviewFunding #signSteps{border-top:1px solid #28404b;padding-top:9px;margin-top:9px}
+.reviewFunding summary{cursor:pointer;color:var(--mint)}
+.reviewFunding label{display:block;margin:9px 0 6px;color:#c9d9e6}
+.reviewFunding input{font-size:1rem;padding:11px}
+#body .reviewFunding+.primary{margin-top:2px}
+#modal[open] .dialogTop{position:sticky;top:-22px;z-index:2;background:var(--card);padding-block:8px;margin-block:0 8px}
+@media(max-width:900px){#modal[open] .dialogTop{top:-12px;background:#121d29}.funding{padding-top:10px}}

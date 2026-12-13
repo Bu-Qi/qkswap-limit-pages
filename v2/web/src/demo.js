@@ -1,5 +1,6 @@
 import {TOKENS,buildTerms,amountOf,ceil,unexpired,units} from "./domain.js";
 import {fixedTax,quoteOrder,quoteLot} from "./pricing.js";
+import {coverage,planFunding,recheck} from "./funding.js";
 import {findPart} from "../../lib/search.mjs";
 export const demo=true;
 export const demoRef="0x1111111111111111111111111111111111111111";
@@ -21,7 +22,7 @@ export class Desk {
   const seed=buildTerms({from:WQKI,to:USDT,amount:"1000",price:"0.025",ref:demoRef,maker:me,maxParts:5});
   this.orders.push({...seed,remaining:600n*10n**18n,id:"演示 001",deadline:now()+86400,received:10080000n,from:WQKI,to:USDT,created:now()-1440,
     fills:[{part:400n*10n**18n,out:10080000n,fee:4n*10n**18n,reward:8n*10n**17n,at:now()-684}]});
-  this.seq=1;
+  this.seq=1;this.allowances=new Map([[WQKI.address,this.orders[0].remaining]]);
  }
  async sync(){}
  async connect(){return me}
@@ -40,8 +41,17 @@ export class Desk {
   return {rin,rout,spot:Number(units(rout,b.decimals))/Number(units(rin,a.decimals))};
  }
  preview(o,market) {return quoteOrder(o,market,demoTax(o))}
- async place(terms,from,to,duration){
-  if(terms.amountIn>await this.balance(from))throw Error("模拟余额不足");
+ async funding(t){
+  return coverage(this.orders,me,t.address,now(),await this.balance(t),this.allowances.get(t.address)??0n);
+ }
+ async restore(asset,review){
+  const plan=recheck(await this.funding(asset),review);
+  if(plan.steps.length)this.allowances.set(asset.address,plan.target);
+ }
+ async place(terms,from,to,duration,report,review){
+  const f=await this.funding(from);
+  const plan=review?recheck(f,review):planFunding(f,terms.amountIn);
+  if(plan.steps.length)this.allowances.set(from.address,plan.target);
   const o={...terms,remaining:terms.amountIn,id:"演示 "+String(++this.seq).padStart(3,"0"),from,to,created:now(),deadline:now()+duration,received:0n,fills:[]};
   this.orders.unshift(o);
   return o;
@@ -50,7 +60,8 @@ export class Desk {
  async match(o,scenario){
   if(!unexpired(o,now()))throw Error("该订单已结束");
   const a=o.from,b=o.to, p=this.pool(a,b),remaining=o.remaining;
-  const available=await this.balance(a);
+  const balance=await this.balance(a),allowance=this.allowances.get(a.address)??0n;
+  const available=balance<allowance?balance:allowance;
   if(scenario==="thin" || scenario==="full"){
    // Set spot just high enough to allow a share or the full remainder at the user's net limit.
    const depth=scenario==="thin"?remaining*30n:remaining*500n;
@@ -69,7 +80,8 @@ export class Desk {
   p[a.address]+=credit;p[b.address]-=gross;
   o.remaining-=part;o.received+=out;
   o.fills.push({at:now(),part,out,fee,reward});
-  this.balances.set(a.address,available-part);this.balances.set(b.address,(await this.balance(b))+out);
+  this.allowances.set(a.address,allowance-part);
+  this.balances.set(a.address,balance-part);this.balances.set(b.address,(await this.balance(b))+out);
   return {part,out,fee,reward};
  }
 }

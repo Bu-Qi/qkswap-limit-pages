@@ -1,9 +1,10 @@
 // Compiled ONLY by the explicit, deployment-pinned production build.
 import {config} from "build:deployment";
 import {Interface,keccak256,randomBytes,toQuantity,zeroPadValue} from "ethers";
-import {CHAIN_ID,FACTORY,TREASURY,TOKENS,addressOf,approvalSteps,unexpired,units} from "./domain.js";
+import {CHAIN_ID,FACTORY,TREASURY,TOKENS,addressOf,units} from "./domain.js";
 import {createReader,call,checkDeployment,requirePair,limitABI,tokenABI,readToken,readableError} from "./chain.js";
 import {checkLucDebit,liveTax} from "./tax.js";
+import {coverage,planFunding,recheck} from "./funding.js";
 import {quoteOrder} from "./pricing.js";
 export const demo=false;
 export const demoRef="";
@@ -71,8 +72,8 @@ export class Desk {
    return cache.get(key);
   };
  }
- async market(a,b){
-  const block=toQuantity(await this.read("eth_blockNumber"));
+ async market(a,b,at){
+  const block=at??toQuantity(await this.read("eth_blockNumber"));
   const pair=await requirePair(this.read,a.address,b.address,block);
   const [[r0,r1],[t0]]=await Promise.all(["getReserves","token0"].map(k=>call(this.read,pairABI,pair,k,[],block)));
   if(t0!==a.address&&t0!==b.address)throw Error("交易池代币不匹配");
@@ -123,28 +124,86 @@ export class Desk {
   }
   throw Error("交易仍待确认，请先核查交易记录，勿重复提交。"+hash);
  }
- async place(o,from,to,duration,report){
+ async funding(asset,floor=0n){
+  const owner=this.account;
+  if(!owner)throw Error("请先连接钱包");
+  const block=await this.rpc("eth_getBlockByNumber",["latest",false]);
+  const height=BigInt(block.number),at=Number(BigInt(block.timestamp));
+  if(height<BigInt(floor)||height<BigInt(config.deploymentBlock)||Math.abs(at-clock())>120)
+   throw Error("节点尚未同步，请稍后刷新");
+  const tag=toQuantity(height);
+  const [[balance],[allowance],logs]=await Promise.all([
+   call(this.read,tokenABI,asset.address,"balanceOf",[owner],tag),
+   call(this.read,tokenABI,asset.address,"allowance",[owner,target],tag),
+   this.logs(config.deploymentBlock,Number(height),[logTopic("OrderPlaced"),null,zeroPadValue(owner,32)])
+  ]);
+  const placed=new Map();
+  for(const l of logs){
+   if(l.removed||addressOf(l.address)!==target)continue;
+   const {id,order}=limitABI.parseLog(l).args;
+   if(order.maker===owner && order.tokenIn===asset.address && order.deadline>=BigInt(at))
+    placed.set(id,order.toObject());
+  }
+  const entries=[...placed.entries()],orders=[];
+  for(let i=0;i<entries.length;i+=8){
+   const chunk=await Promise.all(entries.slice(i,i+8).map(async([id,o])=>{
+    const [s]=await call(this.read,limitABI,target,"state",[id],tag);
+    if(!s)throw Error("订单索引未同步，请刷新");
+    return {...o,remaining:s>2n?s-2n:0n};
+   }));
+   orders.push(...chunk);
+  }
+  if(this.account!==owner||(await this.rpc("eth_getBlockByNumber",[tag,false]))?.hash!==block.hash)
+   throw Error("钱包或区块已变化，请刷新");
+  return {...coverage(orders,owner,asset.address,at,balance,allowance),height,at};
+ }
+ async ensureFunding(asset,review,report){
+  await this.guard();
+  let snapshot=await this.funding(asset,review.height);
+  let plan=recheck(snapshot,review);
+  let cleared=false;
+  const approve=async value=>{
+   report(value?"请确认授权总额 "+units(value,asset.decimals)+" "+asset.symbol:"请确认清零旧额度，完成下一次授权后原挂单可继续执行");
+   const r=await this.submit(asset.address,tokenABI.encodeFunctionData("approve",[target,value]));
+   return BigInt(r.blockNumber);
+  };
+  try{
+   if(plan.steps[0]===0n){
+    const block=await approve(0n);
+    cleared=true;
+    snapshot=await this.funding(asset,block);
+    plan=recheck(snapshot,review,true);
+   }
+   if(plan.target>snapshot.allowance){
+    const block=await approve(plan.target);
+    snapshot=await this.funding(asset,block);
+   }
+   const final=recheck(snapshot,review);
+   if(snapshot.allowance<final.required)throw Error("授权仍不足，请核对钱包额度");
+   return snapshot;
+  }catch(error){
+   if(cleared)throw Error("旧额度已清零，新额度尚未核实。请刷新并在“授权管理”检查或补足原挂单授权。"+readableError(error));
+   throw error;
+  }
+ }
+ async restore(asset,review,report){
+  if(review.amount!==0n || !review.reserved || review.target!==review.reserved)throw Error("请重新核对原单授权");
+  return this.ensureFunding(asset,review,report);
+ }
+ async place(o,from,to,duration,report,review){
   try{
    await this.guard();
    if(o.maker!==this.account || o.tokenIn!==from.address || o.tokenOut!==to.address)throw Error("下单参数已变更");
-   await this.sync();
    const pair=await requirePair(this.rpc,o.tokenIn,o.tokenOut);
    if(o.referrer===pair || o.referrer===target)throw Error("邀请人不能是交易池或合约");
-   const [old]=await call(this.rpc,tokenABI,o.tokenIn,"allowance",[o.maker,target]);
-   const reserved=this.orders.filter(x=>x.tokenIn===o.tokenIn&&unexpired(x,clock())).reduce((a,b)=>a+b.remaining,0n);
-   const needed=reserved+o.amountIn;
-   if(needed>await this.balance(from))throw Error("余额不足以覆盖已有挂单和本次挂单");
-   if(old<needed && reserved>0n)throw Error("旧单占用授权。请先处理同币种挂单，避免重复授权");
    if(o.tokenIn===TOKENS.LUC.address){
     await checkLucDebit(o,this.taxReader(toQuantity(await this.read("eth_blockNumber"))));
    }
-   for(const value of approvalSteps(old,needed)){
-    report(value?"请在钱包确认授权数量":"请在钱包确认清零旧授权");
-    await this.submit(o.tokenIn,tokenABI.encodeFunctionData("approve",[target,value]));
-   }
-   if((await call(this.rpc,tokenABI,o.tokenIn,"allowance",[o.maker,target]))[0]<needed)throw Error("授权不足，请检查钱包");
+   review??=planFunding(await this.funding(from),o.amountIn);
+   if(review.amount!==o.amountIn||review.owner!==o.maker||review.token!==o.tokenIn)throw Error("授权预览已变化，请刷新");
+   const snapshot=await this.ensureFunding(from,review,report);
    const head=await this.rpc("eth_getBlockByNumber",["latest",false]);
-   if(Math.abs(Number(BigInt(head.timestamp))-clock())>120)throw Error("节点时间异常");
+   if(BigInt(head.number)<snapshot.height||Math.abs(Number(BigInt(head.timestamp))-clock())>120)throw Error("节点时间异常");
    const order={...o,deadline:Number(BigInt(head.timestamp))+duration,salt:BigInt(toQuantity(randomBytes(16)))};
    report("请在钱包确认挂单");
    const receipt=await this.submit(target,limitABI.encodeFunctionData("placeOrder",[order]));
@@ -195,7 +254,7 @@ export class Desk {
   const mine=[...placed.values()].filter(o=>o.maker===this.account).reverse();
   for(const o of mine){
    [o.from,o.to]=await Promise.all([alloc(o.tokenIn),alloc(o.tokenOut)]);
-   const [s]=await call(this.read,limitABI,target,"state",[o.id]);
+   const [s]=await call(this.read,limitABI,target,"state",[o.id],toQuantity(head));
    if(s===0n)throw Error("订单索引同步中，请稍后刷新");
    o.cancelled=s===2n;o.remaining=s===1n?0n:s>2n?s-2n:o.remaining;
   }
