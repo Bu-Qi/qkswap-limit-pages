@@ -1,8 +1,8 @@
 import wqki from "../icons/wqki.png";
 import cct from "../icons/cct.png";
 import luc from "../icons/luc.jpg";
-import {TOKENS,EXPLORER,short,percent,ZERO} from "./domain.js";
-import {labels,fmtTime,pairName,totals,selectOrders,quantity,netPrice,issue,toCSV} from "./stats-data.js";
+import {TOKENS,EXPLORER,short,percent,ZERO,pricePair,readablePrice} from "./domain.js";
+import {labels,fmtTime,pairName,totals,selectOrders,quantity,netPrice,executionPrice,issue,toCSV} from "./stats-data.js";
 import {SnapshotReader} from "./stats-chain.js";
 import {manifest,abi} from "build:stats";
 
@@ -63,10 +63,11 @@ function renderList(){
  const heads=["交易对 / 挂单时间","下单钱包","净限价","卖出总量","待成交余量","成交进度","状态",""];
  $("list").innerHTML=rows.length?'<div class="order head">'+heads.map(t=>'<span>'+t+'</span>').join("")+'</div>'+
  rows.slice(start,start+size).map((o,i)=>{
+  const {side,unit,quote}=pricePair(o.from,o.to);
   const price=netPrice(o),progress=percent(o.sold,o.amountIn),flag=o.active&&issue(o.funding)!=="充足";
   return '<article class="order"><button class="identity" data-index="'+(start+i)+'"><span class="coins">'+coin(o.from)+coin(o.to)+'</span><span><b>'+esc(pairName(o))+'</b><small>'+fmtTime(o.placed.time).slice(5)+'</small></span></button>'+
    '<button class="owner" data-owner="'+esc(o.maker)+'" title="筛选该钱包">'+short(o.maker)+'</button>'+
-   '<span data-label="净限价" title="'+esc(price)+'">'+esc(compact(price))+'</span>'+
+   '<span data-label="'+side+'" title="'+esc(price+" "+unit)+'">'+esc(readablePrice(price,true))+' <small class="rateUnit">'+esc(quote.symbol)+'</small></span>'+
    '<span data-label="卖出总量">'+num(o.amountIn,o.from)+'</span>'+
    '<strong data-label="待成交余量">'+(o.active?num(o.pending,o.from):"—")+'</strong>'+
    '<div class="progress"><span>'+progress+'%</span><div><i style="width:'+progress+'%"></i></div></div>'+
@@ -76,11 +77,17 @@ function renderList(){
 }
 function details(o){
  const anchor=snapshot;
+ const {side,unit}=pricePair(o.from,o.to);
+ const rate=v=>readablePrice(v)+" "+unit;
+ const execution=(name,part,out)=>{
+  const price=executionPrice(o,part,out);
+  return price?line(name,rate(price)):"";
+ };
  const a=n=>format(n,o.from),b=n=>format(n,o.to),g=o.funding;
  let html='<div class="detailTitle">'+coin(o.from)+'<strong>'+esc(pairName(o))+'</strong>'+badge(o)+'</div>'+
   '<div class="hash">下单钱包 '+link("address",o.maker,o.maker)+'</div>'+
   line("委托数量",a(o.amountIn))+line("已卖出",a(o.sold))+line(o.active?"待成交余量":o.cancel?"撤销余量":"未售出",a(o.remaining))+
-  line("净限价",netPrice(o)+" "+o.to.symbol)+line("整单最低到账",b(o.minOut))+line("实际到账",b(o.received))+line("最小单笔",a(o.minFill))+
+  line(side,rate(netPrice(o)))+line("整单最低到账",b(o.minOut))+line("实际到账",b(o.received))+execution("成交均价")+line("最小单笔",a(o.minFill))+
   line("挂单时间",fmtTime(o.placed.time))+line("到期时间",fmtTime(o.deadline));
  if(g)html+='<section class="checks"><strong>同币余额与授权 · '+issue(g)+'</strong>'+
   line("该钱包 "+g.count+" 笔待成交",a(g.needed))+line("钱包余额",g.balance==null?"未核实":a(g.balance))+
@@ -90,7 +97,7 @@ function details(o){
   (o.referrer===ZERO?"":'<div class="hash">邀请人 '+link("address",o.referrer,o.referrer)+'</div>')+
   '<h3>链上记录</h3><div class="hash">订单 ID <span>'+esc(o.id)+'</span></div><div class="hash">卖出币 '+link("address",o.tokenIn)+' · 买入币 '+link("address",o.tokenOut)+'</div>'+
   '<p>'+link("tx",o.placed.hash,"挂单交易")+'</p>'+
-  o.fills.map((f,i)=>'<div class="fill">'+link("tx",f.hash,"成交 "+(i+1)+" · "+fmtTime(f.time))+line("卖出",a(f.part))+line("实收",b(f.netOut))+line("服务费",a(f.fee))+'</div>').join("")+
+  o.fills.map((f,i)=>'<div class="fill">'+link("tx",f.hash,"成交 "+(i+1)+" · "+fmtTime(f.time))+line("卖出",a(f.part))+line("实收",b(f.netOut))+execution("成交价",f.part,f.netOut)+line("服务费",a(f.fee))+'</div>').join("")+
   (o.cancel?'<p>'+link("tx",o.cancel.hash,"撤单 · "+fmtTime(o.cancel.time))+'</p>':"");
  $("body").innerHTML=html;$("detail").showModal();$("detail").scrollTop=0;
  if(g){

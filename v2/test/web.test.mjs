@@ -13,7 +13,7 @@ test("front end uses maker net output, rounds up across 18 and 6 decimals",()=>{
  assert.equal(units(f.fee,18),"10");assert.equal(units(f.platform,18),"8");assert.equal(units(f.reward,18),"2");
  assert.equal(units(f.net,18),"990");
  const a=buildTerms({...base,price:"0.02500000000000000000001"});assert.equal(a.minOut,25_000_001n);
- const b=buildTerms({...base,price:"40.00000000000000000003",from:USDT,to:WQKI,amount:"10"});
+ const b=buildTerms({...base,price:"0.02499999999999999999999",from:USDT,to:WQKI,amount:"10"});
  assert.equal(b.minOut,400n*10n**18n+1n);
 });
 test("precise input validation, self-invite and token conflict",()=>{

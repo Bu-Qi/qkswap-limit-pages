@@ -46,7 +46,7 @@ export function draw(el,points,limit,span,demo) {
   const n=Math.round((points.length-1)*i/cols);
   if(points.length<cols+1&&i!==cols)continue;
   s+=line(x(n),top,x(n),bottom,"#1a2530","3 5");
-  s+=label(x(n),h-4,at(points[n].t,span),"#8495a8",i===0?"start":i===cols?"end":"middle");
+  s+=label(x(n),h-4,at(points[n].t,span),"#8495a8",n===0?"start":i===cols?"end":"middle");
  }
  const path=values.map((v,i)=>(i?"L":"M")+x(i).toFixed(2)+" "+y(v).toFixed(2)).join("");
  if(values.length>1){

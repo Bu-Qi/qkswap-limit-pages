@@ -1,4 +1,4 @@
-import {units,priceOf} from "./domain.js";
+import {units,priceOf,pricePair,unitPrice} from "./domain.js";
 
 export const labels={all:"全部挂单",open:"待成交",waiting:"未成交",partial:"部分成交",filled:"已成交",cancelled:"已撤单",expired:"已到期"};
 export const matches=(o,key)=>key==="all"||key===o.status||(key==="open"&&o.active);
@@ -7,6 +7,9 @@ export const pairKey=o=>o.tokenIn+"/"+o.tokenOut;
 export const pairName=o=>o.from.symbol+" → "+o.to.symbol;
 export const quantity=(n,t)=>t.decimals==null?String(n):units(n,t.decimals);
 export const netPrice=o=>o.from.decimals==null||o.to.decimals==null?"—":priceOf(o,o.from,o.to);
+export function executionPrice(o,part=o.sold,out=o.received){
+ return !part||!out||o.from.decimals==null||o.to.decimals==null?"":unitPrice(part,out,o.from,o.to);
+}
 export function fmtTime(t){
  if(t==null)return "—";
  const local=Number(t)+28800;
@@ -106,13 +109,14 @@ const cell=x=>{
  return '"'+s.replaceAll('"','""')+'"';
 };
 export function toCSV(orders,block){
- const rows=[["快照区块","订单 ID","下单钱包","状态","挂单时间（北京）","截止时间（北京）","卖出币","卖出合约","买入币","买入合约","委托量","已成交卖出","未售出（含已关闭）","有效待成交","最低实收","净限价","实际到账","成交次数","服务费（卖出币）","平台份额","邀请份额","邀请人","同币资金覆盖","挂单交易","成交交易","撤单交易"]];
+ const rows=[["快照区块","订单 ID","下单钱包","状态","挂单时间（北京）","截止时间（北京）","卖出币","卖出合约","买入币","买入合约","委托量","已成交卖出","未售出（含已关闭）","有效待成交","最低实收","净限价","实际到账","成交次数","服务费（卖出币）","平台份额","邀请份额","邀请人","同币资金覆盖","挂单交易","成交交易","撤单交易","限价类型","单价单位","成交均价"]];
  for(const o of orders){
   const a=x=>quantity(x,o.from),b=x=>quantity(x,o.to);
+  const {side,unit}=pricePair(o.from,o.to);
   rows.push([block,o.id,o.maker,labels[o.status],fmtTime(o.placed.time),fmtTime(o.deadline),
    o.from.symbol,o.tokenIn,o.to.symbol,o.tokenOut,a(o.amountIn),a(o.sold),a(o.remaining),a(o.pending),
    b(o.minOut),netPrice(o),b(o.received),o.fills.length,a(o.fee),a(o.platform),a(o.reward),o.referrer,
-   o.active?issue(o.funding):"",o.placed.hash,o.fills.map(f=>f.hash).join(" "),o.cancel?.hash]);
+   o.active?issue(o.funding):"",o.placed.hash,o.fills.map(f=>f.hash).join(" "),o.cancel?.hash,side,unit,executionPrice(o)]);
  }
  return "\ufeff"+rows.map(row=>row.map(cell).join(",")).join("\r\n");
 }

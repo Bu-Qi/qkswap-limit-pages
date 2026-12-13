@@ -97,7 +97,7 @@ test("CCT settlement adjusts both reserves, large prior fee transfers suppress u
  assert(failed.unavailable);assert.equal(failed.lots[0].out,undefined);
 });
 test("CCT output reads transferring pool and handles exemptions, read failures and upgrades",async()=>{
- const o=order(USDT,CCT,"20","50"),pool={...cu,rin:cu.rout,rout:cu.rin},calls=[];
+ const o=order(USDT,CCT,"20","0.02"),pool={...cu,rin:cu.rout,rout:cu.rin},calls=[];
  const q=await quoteOrder(o,pool,liveTax(o,pool,cctRead(0n,{whitelist:true},calls)));
  assert(calls.filter(([fn])=>fn==="transfer_fee").every(([,who])=>who===pair));
  assert(q.lots[0].trigger);assert.equal(q.lots[0].out,q.lots[0].gross);
@@ -114,12 +114,12 @@ test("LUC extra debit includes separate transfers, never deducted as a received-
  assert(q.extra);assert.equal(q.lots[0].input.extra,10000n);
  assert.equal(q.lots[0].netPrice,undefined);await assert.rejects(checkLucDebit(o,read),/额外/);
  await checkLucDebit(o,async()=>[0n]);
- const b=order(USDT,LUC,"100","20");
+ const b=order(USDT,LUC,"100","0.05");
  const buy=await quoteOrder(b,cu,liveTax(b,cu,async(a,fn,s,n)=>{assert.equal(s,pair);return [n/10n]}));
  assert(buy.extra);assert.equal(buy.lots[0].trigger,undefined);
 });
 test("demo uses the same net accounting for sell tax, buy tax, partial and complete fills",async()=>{
- for(const o of [order(CCT,USDT,"1000","0.008"),order(USDT,CCT,"25","150")]){
+ for(const o of [order(CCT,USDT,"1000","0.008"),order(USDT,CCT,"25","0.006666667")]){
   const d=new Desk(),{from:a,to:b}=o;
   const x=await d.place(o,a,b,3600);
   const p=await d.preview(x,await d.market(a,b));

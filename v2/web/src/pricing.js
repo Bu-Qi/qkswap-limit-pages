@@ -1,12 +1,5 @@
-import {TOKENS,fees,quote,ceil,units} from "./domain.js";
+import {TOKENS,fees,quote,ceil,unitPrice} from "./domain.js";
 
-// All decisions use amounts in atomic units. Round down when copying a spot
-// estimate into the limit field, up when presenting the required pool price.
-export function unitPrice(part,received,from,to,up=false) {
- const n=received*10n**BigInt(from.decimals+30);
- const d=part*10n**BigInt(to.decimals);
- return units(up?ceil(n,d):n/d,30);
-}
 export const customToken=t=>!Object.values(TOKENS).some(x=>x.address===t.address);
 export function parseTax(s) {
  if(s==null || s.trim()==="")return null;

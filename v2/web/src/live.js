@@ -1,7 +1,7 @@
 // Compiled ONLY by the explicit, deployment-pinned production build.
 import {config} from "build:deployment";
 import {Interface,keccak256,randomBytes,toQuantity,zeroPadValue} from "ethers";
-import {CHAIN_ID,FACTORY,TREASURY,TOKENS,addressOf,units} from "./domain.js";
+import {CHAIN_ID,FACTORY,TREASURY,TOKENS,addressOf,units,missedLimit} from "./domain.js";
 import {createReader,call,checkDeployment,requirePair,limitABI,tokenABI,readToken,readableError} from "./chain.js";
 import {checkLucDebit,liveTax} from "./tax.js";
 import {coverage,planFunding,recheck} from "./funding.js";
@@ -104,7 +104,7 @@ export class Desk {
    }catch(e){
     let code;
     try{code=limitABI.parseError(e.data?.data??e.data??e.error?.data)?.name}catch{}
-    return ({BelowLimit:"实收低于限价",Expired:"订单已到期",Stale:"订单已变更，请刷新",
+    return ({BelowLimit:missedLimit(o.from,o.to),Expired:"订单已到期",Stale:"订单已变更，请刷新",
      InvalidPart:"拆单数量不符",InvalidPair:"交易池异常",TransferFailed:"转账失败或额外扣款"})[code]??"未能确认，请稍后刷新";
    }
   }));

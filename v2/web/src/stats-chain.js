@@ -1,5 +1,5 @@
 import {Interface,keccak256,toQuantity} from "ethers";
-import {TOKENS,RPC,CHAIN_ID,addressOf} from "./domain.js";
+import {TOKENS,RPC,CHAIN_ID,addressOf,missedLimit} from "./domain.js";
 import {project,assertState,fundingGroups,fundingKey,quantity} from "./stats-data.js";
 import {lotSizes} from "./pricing.js";
 
@@ -150,7 +150,7 @@ export class SnapshotReader {
    try{
     if(!r.error)return "试算通过，实收 "+quantity(this.api.decodeFunctionResult("fillOrder",r.result)[0],o.to)+" "+o.to.symbol;
     const code=this.api.parseError(r.error.data)?.name;
-    return ({BelowLimit:"实收低于限价",Expired:"订单已到期",InvalidPair:"交易池异常",Stale:"订单状态已变化",InvalidPart:"拆单数量不符",TransferFailed:"转账失败或额外扣款"})[code]??"无法确认";
+    return ({BelowLimit:missedLimit(o.from,o.to),Expired:"订单已到期",InvalidPair:"交易池异常",Stale:"订单状态已变化",InvalidPart:"拆单数量不符",TransferFailed:"转账失败或额外扣款"})[code]??"无法确认";
    }catch{return "暂时无法确认"}
   });
  }

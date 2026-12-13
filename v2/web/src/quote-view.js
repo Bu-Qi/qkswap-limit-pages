@@ -1,4 +1,4 @@
-import {units} from "./domain.js";
+import {units,pricePair,chartPrice} from "./domain.js";
 
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const amount=(v,asset)=>units(v,asset.decimals)+" "+asset.symbol;
@@ -48,6 +48,7 @@ function breakdown(l,q,heading){
 }
 export function quoteView(q,{remaining=false,open=false}={}){
  const {market:m,lots,from:a,to:b}=q;
+ const {buy,sell,unit}=pricePair(a,b);
  const full=lots[0],title=remaining?"剩余整笔":"整笔";
  const taxNotes=[];
  for(const [t,what] of [[full.input,"卖出"],[full.output,"买入"]]){
@@ -56,16 +57,16 @@ export function quoteView(q,{remaining=false,open=false}={}){
  if(full.input.cost>0n && full.credit!=null)taxNotes.push("预计入池 "+value(units(full.credit,a.decimals))+" "+a.symbol);
  const warning=q.linked?"税率随本池价格变化，无法给出固定触发价。":q.settling?"本次卖出可能触发税费结算，池价会变化。":
   q.dynamic?"动态税按当前区块试算，实际税率可能变化。":"";
- const intro='<div class="estimateTop"><span>池价 <strong>'+esc(value(Number(m.spot.toPrecision(7))))+'</strong></span><span>'+esc(b.symbol+" / "+a.symbol)+'</span></div>';
+ const intro='<div class="estimateTop"><span>池价 <strong>'+esc(value(Number(chartPrice(m,a,b).toPrecision(7))))+'</strong></span><span>'+esc(unit)+'</span></div>';
  const table=lots.some(l=>l.out!=null)?'<div class="estimateGrid '+(lots.length===1?'single':'')+'">'+
-  tableRow("卖出数量",lots,(l,i)=>(i?"最小 ":title+" ")+value(units(l.part,a.decimals)),"lotLabel")+
-  tableRow("预计实收价",lots,l=>value(l.netPrice),"netPrice")+
-  tableRow("预计触发池价",lots,l=>value(l.trigger,true),"triggerPrice")+'</div>':"";
+  tableRow(buy?"支付 USDT":"卖出数量",lots,(l,i)=>(i?"最小 ":title+" ")+value(units(l.part,a.decimals)),"lotLabel")+
+  tableRow(buy?"预计买入价":sell?"预计卖出价":"预计实收价",lots,l=>value(l.netPrice,buy),"netPrice")+
+  tableRow(buy?"触发池价 ≤":"触发池价 ≥",lots,l=>value(l.trigger,!buy),"triggerPrice")+'</div>':"";
  const explanation=(taxNotes.length?note(taxNotes.join(" · "),full.input.cost||full.output?.cost?"caution":""):"")+
   (warning?note(warning,"caution"):"")+(q.settling&&!q.unavailable?note("已计入结算预览，分账累积的税费可能影响结果。"):"")+(q.manual?note("手填税率仅用于估算，合约仍按实际到账校验。"):"");
  const detail='<details class="estimateDetails"'+(open?" open":"")+'><summary>试算明细</summary>'+
   lots.map((l,i)=>breakdown(l,q,i?"最小拆单":title)).join("")+
-  note("含 1% 服务费、池内 0.3% 交易费和价格影响。触发池价按当前深度与税率估算。")+
+  note((buy?"买入价按支付的 USDT 总额除以实际到账数量计算。":"")+"含 1% 服务费、池内 0.3% 交易费和价格影响。触发池价按当前深度与税率估算。")+
   (m.block?note("区块 "+Number(BigInt(m.block))):"")+'</details>';
  return '<div class="estimate">'+intro+table+explanation+message(q)+detail+'</div>';
 }

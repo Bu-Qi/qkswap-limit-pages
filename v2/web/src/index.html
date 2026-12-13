@@ -53,9 +53,9 @@
    <div class="legend"><span><i></i>池内价格</span><span id="triggerLegend" hidden><i></i>预计触发池价</span><span class="grow"></span><span id="quoteNote">池价未扣费</span></div>
   </section>
   <section class="card orderPanel" id="orderPanel">
-   <div class="row panelTitle"><h1>限价挂单</h1><button class="textButton" id="termsHelp">费用说明<svg><use href="#help"/></svg></button></div>
+   <div class="row panelTitle"><h1 id="orderTitle">限价挂单</h1><button class="textButton" id="termsHelp">费用说明<svg><use href="#help"/></svg></button></div>
    <div class="box sell">
-    <div class="row small"><label for="amount">卖出数量</label><button id="max">可用 <b id="balance">—</b></button></div>
+    <div class="row small"><label for="amount" id="amountLabel">卖出数量</label><button id="max">可用 <b id="balance">—</b></button></div>
     <div class="row coinRow"><input id="amount" inputmode="decimal" placeholder="0.00" autocomplete="off" maxlength="64" aria-label="卖出数量"><button class="picker" id="sellToken"></button></div>
     <div class="presets" id="pct"><button data-percent="25">25%</button><button data-percent="50">50%</button><button data-percent="75">75%</button><button data-percent="100">全部</button></div>
    </div>

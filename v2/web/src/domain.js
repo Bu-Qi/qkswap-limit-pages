@@ -17,6 +17,38 @@ export const addressOf=v=>getAddress(v.trim());
 export const short=a=>a.slice(0,6)+"…"+a.slice(-4);
 export const units=(n,d)=>formatUnits(n,d).replace(/\.0+$/,"");
 export const ceil=(a,b)=>(a+b-1n)/b;
+// The order always spends tokenIn and requires minOut. Only the human
+// price axis is reversed for USDT buys of these three verified assets.
+const listed=new Set([TOKENS.WQKI,TOKENS.CCT,TOKENS.LUC].map(t=>t.address.toLowerCase()));
+const usdt=TOKENS.USDT.address.toLowerCase();
+export function pricePair(from,to) {
+ const a=from.address.toLowerCase(),b=to.address.toLowerCase();
+ const buy=a===usdt&&listed.has(b),sell=b===usdt&&listed.has(a);
+ const base=buy?to:from,quote=buy?from:to;
+ return {buy,sell,base,quote,unit:quote.symbol+" / "+base.symbol,
+  side:buy?"最高买价":sell?"最低卖价":"净限价"};
+}
+// Keep all execution inputs in atomic units. A net quote can be copied into
+// the form without rejecting the quoted output. Trigger prices round in the
+// other direction so the displayed threshold stays on the executable side.
+export function unitPrice(part,received,from,to,trigger=false) {
+ const {buy,base,quote}=pricePair(from,to);
+ const top=buy?part:received,bottom=buy?received:part;
+ if(bottom<=0n)return null;
+ const n=top*10n**BigInt(base.decimals+30),d=bottom*10n**BigInt(quote.decimals);
+ return units(buy!==trigger?ceil(n,d):n/d,30);
+}
+export const priceOf=(o,a,b)=>unitPrice(o.amountIn,o.minOut,a,b);
+export const chartPrice=(market,from,to)=>pricePair(from,to).buy?1/market.spot:market.spot;
+export function readablePrice(v,compact=false) {
+ if(v==null||v==="—")return "—";
+ if(v.length<=(compact?8:13))return v;
+ const n=Number(v);
+ if(n<(compact?1e-5:1e-7)||n>=(compact?1e8:1e12))return n.toExponential(compact?4:7);
+ return n.toLocaleString("en-US",{maximumSignificantDigits:compact?7:10,useGrouping:false});
+}
+export const missedLimit=(a,b)=>pricePair(a,b).buy?"实际买价高于上限":"实收低于限价";
+
 const MAX=(1n<<128n)-1n;
 export function amountOf(s,d) {
  if(!/^\d+(?:\.\d+)?$/.test(s) || s.length>90)throw Error("请输入有效的正数");
@@ -31,7 +63,13 @@ export function buildTerms({amount,price,from,to,maxParts,ref,maker}) {
  if(!/^\d+(?:\.\d+)?$/.test(price)||price.length>65)throw Error("请填写净到账限价");
  const d=price.split(".")[1]?.length??0;
  if(d>30)throw Error("限价最多 30 位小数");
- const minOut=ceil(quantity*parseUnits(price,d)*10n**BigInt(to.decimals),10n**BigInt(d+from.decimals));
+ const p=parseUnits(price,d),scale=10n**BigInt(d);
+ if(!p)throw Error("限价必须大于 0");
+ const {buy}=pricePair(from,to);
+ // USDT budget / maximum price, or token quantity * minimum price.
+ // Never round a reciprocal before applying the order size.
+ const minOut=ceil(quantity*10n**BigInt(to.decimals)*(buy?scale:p),
+  10n**BigInt(from.decimals)*(buy?p:scale));
  if(minOut<=0n || minOut>MAX)throw Error("最低到账量超出了有效范围");
  if(!Number.isInteger(maxParts)||maxParts<1||maxParts>50)throw Error("拆单上限应在 1 至 50 之间");
  let referrer;
@@ -52,7 +90,6 @@ export function quote(n,rin,rout){
  return rin>0n && rout>0n?m*rout/(rin*1000n+m):0n;
 }
 export function percent(part,whole){return Number(part*10000n/whole)/100}
-export const priceOf=(o,a,b)=>units(o.minOut*10n**BigInt(a.decimals+30)/(o.amountIn*10n**BigInt(b.decimals)),30);
 export const unexpired=(o,now)=>o.remaining>0n && !o.cancelled && o.deadline>=now;
 export function approvalSteps(old,required){return old>=required?[]:old?[0n,required]:[required]}
 

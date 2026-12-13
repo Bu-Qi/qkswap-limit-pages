@@ -177,3 +177,5 @@ dialog::backdrop{background:#01080dd4;backdrop-filter:blur(4px)}
  .asset b{font-size:.93rem}.order{padding:12px 10px;gap:9px 5px}.owner{font-size:.73rem}
  #metrics>*{padding-left:9px}.filters select{font-size:.76rem;padding:9px 3px}
 }
+
+.rateUnit{color:#9baec1;font-size:.74rem;white-space:normal}

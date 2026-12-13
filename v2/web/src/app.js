@@ -2,7 +2,7 @@ import wqIcon from "../icons/wqki.png";
 import cctIcon from "../icons/cct.png";
 import lucIcon from "../icons/luc.jpg";
 import {Desk,demo,demoRef} from "build:desk";
-import {TOKENS,buildTerms,units,ceil,fees,amountOf,percent,priceOf,short,addressOf,ZERO,unexpired,TREASURY,EXPLORER} from "./domain.js";
+import {TOKENS,buildTerms,units,ceil,fees,amountOf,percent,priceOf,unitPrice,chartPrice,pricePair,readablePrice,short,addressOf,ZERO,unexpired,TREASURY,EXPLORER} from "./domain.js";
 import {draw,mockSeries} from "./chart.js";
 import {customToken,parseTax} from "./pricing.js";
 import {planFunding,reviewFunding} from "./funding.js";
@@ -45,16 +45,24 @@ function coinPick(t){return coin(t)+'<span class="name">'+escape(t.symbol)+'</sp
 function renderPair(){
  renderRates();
  $("sellToken").innerHTML=coinPick(from);$("buyToken").innerHTML=coinPick(to);
- $("pairIcons").innerHTML=coin(from)+coin(to);txt("pairTitle",from.symbol+" / "+to.symbol);
- txt("priceLabel","限价 · 每 1 "+from.symbol+" 最少收到");txt("priceUnit",to.symbol);txt("unit",to.symbol);
+ const {base,quote,buy,sell,side}=pricePair(from,to);
+ $("pairIcons").innerHTML=coin(base)+coin(quote);txt("pairTitle",base.symbol+" / "+quote.symbol);
+ txt("orderTitle",buy?"限价买入 "+base.symbol:sell?"限价卖出 "+base.symbol:"限价挂单");
+ txt("amountLabel",buy?"支付金额（含服务费）":"卖出数量");
+ $("amount").setAttribute("aria-label",$("amountLabel").textContent+" "+from.symbol);
+ txt("priceLabel",buy||sell?side+" · 每枚 "+base.symbol:"限价 · 每 1 "+from.symbol+" 最少收到");
+ $("price").setAttribute("aria-label",$("priceLabel").textContent+"（"+quote.symbol+"）");
+ txt("priceUnit",quote.symbol);txt("unit",quote.symbol);
+ $("unit").classList.toggle("usdtUnit",buy||sell);
 }
 function renderPrice(){
  if(!market){txt("spot","—");$("change").hidden=true;series=[]}
  else{
-  txt("spot",Number(market.spot.toPrecision(7)).toString());
-  if(demo)series=mockSeries(market.spot,span);
-  else{series.push({v:market.spot,t:Date.now()});if(series.length>250)series.shift()}
-  const rate=(market.spot/series[0].v-1)*100;
+  const spot=chartPrice(market,from,to);
+  txt("spot",Number(spot.toPrecision(7)).toString());
+  if(demo)series=mockSeries(spot,span);
+  else{series.push({v:spot,t:Date.now()});if(series.length>250)series.shift()}
+  const rate=(spot/series[0].v-1)*100;
   txt("change",(rate>=0?"+":"")+rate.toFixed(2)+"%");$("change").classList.toggle("down",rate<0);$("change").hidden=series.length<2;
  }
  redraw();
@@ -106,7 +114,8 @@ function paintPreview(q,error=""){
  preview=q;quoteError=error;
  const target=q?.lots.at(-1)?.trigger;
  trigger=Number(target||0);
- $("triggerLegend").hidden=!(trigger>0 && market && trigger<market.spot*1.18 && trigger>market.spot*.82);
+ const spot=market?chartPrice(market,from,to):0;
+ $("triggerLegend").hidden=!(trigger>0 && trigger<spot*1.18 && trigger>spot*.82);
  $("pricing").hidden=!q&&!error;
  if(q)$("pricing").innerHTML=quoteView(q,{open:expandedQuote});
  else $("pricing").innerHTML=error?'<div class="estimateNote caution">'+escape(error)+'</div>':"";
@@ -269,11 +278,12 @@ function update(){
  catch(e){warning=e.message}
  txt("receive",terms?units(terms.minOut,to.decimals):"—");
  $("receive").title=$("receive").value;
+ $("receive").classList.toggle("precise",$("receive").value.length>12);
  const taxed=[from,to].some(t=>[TOKENS.CCT.address,TOKENS.LUC.address].includes(t.address));
  $("taxInfo").hidden=!taxed;
  if(taxed)txt("taxInfo",demo?"模拟税率只用于演示，不代表链上税率。":"卖出税按钱包地址查询，买入税按池子地址查询。转账税可能减少分账实收。");
  $("splitNote").hidden=!split || !terms;
- if(terms)txt("splitNote","每笔至少卖出 "+shortVal(terms.minFill,from)+" "+from.symbol+"，优先尝试整单");
+ if(terms)txt("splitNote",(pricePair(from,to).buy?"每笔至少支付 ":"每笔至少卖出 ")+shortVal(terms.minFill,from)+" "+from.symbol+"，优先尝试整单");
  txt("formError",warning);$("formError").hidden=!warning;
  if(terms){
   const f=fees(terms,terms.amountIn);
@@ -309,7 +319,8 @@ async function changePair(a,b){
  renderPair();renderPrice();update();
  await refreshMarket();
  if(market && demo){
-  $("price").value=String(Number((market.spot*1.01296).toPrecision(5)));
+  const spot=chartPrice(market,from,to);
+  $("price").value=String(Number((pricePair(from,to).buy?spot/1.01296:spot*1.01296).toPrecision(5)));
   $("amount").value=from===TOKENS.USDT?"25":"1000";update();
  }
 }
@@ -340,7 +351,7 @@ function referral(){
  if(demo)$("sampleRef").onclick=()=>apply(demoRef);
 }
 function explain(){
- modal("交易与费用说明",'<b>按实际到账判断限价</b><p>卖出数量含服务费。每次成交，钱包实际收到的买入代币都要达到该笔限价。池内价格仅供参考，兑换手续费、代币税与价格影响都会改变实际到手数量。</p><b>如何看触发池价</b><p>比较的是同一交易池的价格。预计实收价按本笔卖出总量计算，已扣服务费、池内费用和可估算的代币税。金色虚线对应最小可拆单或整笔的预计触发池价。池子深度或税率变化后需重新试算。</p><b>代币税</b><p>CCT 按转出地址读取税费，税率与本池价格联动时不显示固定触发价。LUC 额外扣款可能使合约无法执行。自定义税率只用于本页试算，不会改变合约限价或授权金额。</p><b>仅在成交时扣费</b><p>卖出 1,000 个代币时，服务费为 10 个。有邀请人时平台得 8 个，邀请人得 2 个，剩余 990 个直接从钱包转给池子。没有邀请人时平台得 10 个。转账税可能减少各方实收。</p><b>自动拆单</b><p>优先尝试整单。整单不满足限价时，寻找符合限价的部分。最多 5 笔代表每笔至少卖出总量的五分之一。余量小于最小单笔时不会强行成交。</p><b>多笔挂单和授权</b><p>可按不同价格分别挂单。所有卖出同一代币的订单共享授权，可用余额会减去未成交余量。默认只申请新旧订单合计需要的额度，也可在确认时填写有限的授权总额。授权不足时先清零再重设，期间原单暂停成交。中途取消可用授权管理补足。手续费按卖出币扣除，折算金额只供参考。</p><b>撤单</b><p>资金保留在钱包。实盘由下单钱包支付授权、挂单及撤单 Gas，执行钱包支付成交 Gas。撤单仅取消剩余数量，代币授权需在钱包单独撤销。到价后仍受可用余额、网络与池子深度影响。</p>'+(demo?"":row("平台收款",TREASURY)+row("限价合约",desk.contract)));
+ modal("交易与费用说明",'<b>USDT 计价</b><p>WQKI、CCT、LUC 与 USDT 交易时，买卖都填每枚的 USDT 价格。买入填最高买价，按支付总额除以实际到账数量计算。卖出填最低卖价，按实际到账 USDT 除以卖出总量计算。两种价格都包含服务费和代币税的影响。最低到账按代币最小单位向上取整。</p><b>按实际到账判断限价</b><p>卖出数量含服务费。每次成交，钱包实际收到的买入代币都要达到该笔限价。池内价格仅供参考，兑换手续费、代币税与价格影响都会改变实际到手数量。</p><b>如何看触发池价</b><p>比较的是同一交易池的价格。预计实收价按本笔卖出总量计算，已扣服务费、池内费用和可估算的代币税。金色虚线对应最小可拆单或整笔的预计触发池价。池子深度或税率变化后需重新试算。</p><b>代币税</b><p>CCT 按转出地址读取税费，税率与本池价格联动时不显示固定触发价。LUC 额外扣款可能使合约无法执行。自定义税率只用于本页试算，不会改变合约限价或授权金额。</p><b>仅在成交时扣费</b><p>卖出 1,000 个代币时，服务费为 10 个。有邀请人时平台得 8 个，邀请人得 2 个，剩余 990 个直接从钱包转给池子。没有邀请人时平台得 10 个。转账税可能减少各方实收。</p><b>自动拆单</b><p>优先尝试整单。整单不满足限价时，寻找符合限价的部分。最多 5 笔代表每笔至少卖出总量的五分之一。余量小于最小单笔时不会强行成交。</p><b>多笔挂单和授权</b><p>可按不同价格分别挂单。所有卖出同一代币的订单共享授权，可用余额会减去未成交余量。默认只申请新旧订单合计需要的额度，也可在确认时填写有限的授权总额。授权不足时先清零再重设，期间原单暂停成交。中途取消可用授权管理补足。手续费按卖出币扣除，折算金额只供参考。</p><b>撤单</b><p>资金保留在钱包。实盘由下单钱包支付授权、挂单及撤单 Gas，执行钱包支付成交 Gas。撤单仅取消剩余数量，代币授权需在钱包单独撤销。到价后仍受可用余额、网络与池子深度影响。</p>'+(demo?"":row("平台收款",TREASURY)+row("限价合约",desk.contract)));
 }
 async function invite(){
  if(!desk.account){await connect();if(!desk.account)return}
@@ -359,16 +370,24 @@ async function connect(){
  }
  await desk.connect();txt("accountLabel",short(desk.account));await refresh();
 }
+function priceRow(o,entered){
+ const {side,unit}=pricePair(o.from,o.to);
+ return row(side,(entered??readablePrice(priceOf(o,o.from,o.to)))+" "+unit);
+}
+function executionPrice(o,part,out){
+ const {unit}=pricePair(o.from,o.to);
+ return readablePrice(unitPrice(part,out,o.from,o.to))+" "+unit;
+}
 function summary(o){
  const f=fees(o,o.amountIn);
- return row("卖出总额",label(o.amountIn,o.from))+row("最低到账",label(o.minOut,o.to))+row("整单服务费",label(f.fee,o.from))+row("其中平台",label(f.platform,o.from))+row("其中返给邀请人",label(f.reward,o.from))+row("单笔最小卖出",label(o.minFill,o.from));
+ return row(pricePair(o.from,o.to).buy?"支付总额":"卖出总额",label(o.amountIn,o.from))+row("最低到账",label(o.minOut,o.to))+row("整单服务费",label(f.fee,o.from))+row("其中平台",label(f.platform,o.from))+row("其中返给邀请人",label(f.reward,o.from))+row(pricePair(o.from,o.to).buy?"单笔最小支付":"单笔最小卖出",label(o.minFill,o.from));
 }
 function submit(){
  if(!desk.account)return busy(connect);
  if(!terms || loading || !market || quotePending || $("submit").disabled)return;
  const o={...terms,from,to},duration=+$("expiry").value;
  const current=selection;
- modal("确认"+(demo?"模拟":"限价")+"挂单",summary(o)+feeReferences(o)+
+ modal("确认"+(demo?"模拟":"限价")+"挂单",priceRow(o,$("price").value.trim())+summary(o)+feeReferences(o)+
   (preview?quoteView(preview):'<div class="estimateNote caution">'+escape(quoteError||"无法估算税费，请自行核实")+'</div>')+
   row("有效期",$("expiry").selectedOptions[0].textContent)+
   (o.referrer!==ZERO?row("邀请人",o.referrer):"")+
@@ -397,10 +416,10 @@ function submit(){
 function detail(o){
  const sold=o.amountIn-o.remaining;
  const active=unexpired(o,now());
- modal("订单详情",row("交易对",o.from.symbol+" / "+o.to.symbol)+row("净限价",priceOf(o,o.from,o.to))+
+ modal("订单详情",row("交易方向",o.from.symbol+" → "+o.to.symbol)+priceRow(o)+
   (active?'<section id="orderEstimate" aria-live="polite">正在查询当前池价…</section>'+(!demo?btn("reloadQuote","刷新订单和试算","secondary"):""):"")+
-  summary(o)+row("累计卖出",label(sold,o.from))+row("实际到账",label(o.received,o.to))+row(o.cancelled?"已撤销数量":"未成交数量",label(o.remaining,o.from))+row("到期时间",new Date(o.deadline*1000).toLocaleString("zh-CN"))+
-  (o.referrer!==ZERO?row("邀请人",o.referrer):"")+o.fills.map((f,i)=>'<hr style="border:0;border-top:1px solid #314150"><b>第 '+(i+1)+' 笔</b>'+row("卖出",label(f.part,o.from))+row("实收",label(f.out,o.to))+row("服务费",label(f.fee,o.from))+row("邀请奖励",label(f.reward,o.from))+(f.hash?'<a target="_blank" rel="noopener" class="positive" href="'+EXPLORER+'/tx/'+escape(f.hash)+'">查看交易</a>':"")).join("")+
+  summary(o)+row("累计卖出",label(sold,o.from))+row("实际到账",label(o.received,o.to))+(sold&&o.received?row("成交均价",executionPrice(o,sold,o.received)):"")+row(o.cancelled?"已撤销数量":"未成交数量",label(o.remaining,o.from))+row("到期时间",new Date(o.deadline*1000).toLocaleString("zh-CN"))+
+  (o.referrer!==ZERO?row("邀请人",o.referrer):"")+o.fills.map((f,i)=>'<hr style="border:0;border-top:1px solid #314150"><b>第 '+(i+1)+' 笔</b>'+row("卖出",label(f.part,o.from))+row("实收",label(f.out,o.to))+row("成交价",executionPrice(o,f.part,f.out))+row("服务费",label(f.fee,o.from))+row("邀请奖励",label(f.reward,o.from))+(f.hash?'<a target="_blank" rel="noopener" class="positive" href="'+EXPLORER+'/tx/'+escape(f.hash)+'">查看交易</a>':"")).join("")+
   (active?btn("manageThis","管理 "+o.from.symbol+" 授权","secondary"):"")+
   (demo&&unexpired(o,now())?btn("chooseThis","对本单模拟行情"):""));
  if(active){
@@ -421,7 +440,7 @@ function detail(o){
  if($("chooseThis"))$("chooseThis").onclick=()=>{desk.orders=[o,...desk.orders.filter(x=>x!==o)];close();tab="open";renderOrders();log("已选中 "+o.id)};
 }
 function cancel(o){
- modal("确认撤单",row("取消剩余数量",label(o.remaining,o.from))+row("已到账",label(o.received,o.to))+
+ modal("确认撤单",priceRow(o)+row("取消剩余数量",label(o.remaining,o.from))+row("已到账",label(o.received,o.to))+
  '<p>已成交部分保持不变。'+(demo?"撤单不会产生费用。":"撤单需要 Gas，原有授权将保留。")+'</p>'+btn("confirmCancel","确认撤单"));
  $("confirmCancel").onclick=()=>busy(async()=>{close();await desk.cancel(o);log("已撤销剩余挂单");txt("result","剩余委托已撤销。");await refresh()});
 }
@@ -436,9 +455,11 @@ function renderOrders(){
  rows.forEach(({o,f},i)=>{
   const ratio=percent(o.amountIn-o.remaining,o.amountIn),active=unexpired(o,now());
   const status=o.cancelled?"已撤单":!o.remaining?"已成交":!active?"已过期":ratio>0?"部分成交":"待成交";
-  html+='<div class="listRow"><button data-info="'+i+'"><strong>'+escape(o.from.symbol+' / '+o.to.symbol)+'</strong><small>'+escape(f?o.from.symbol:shortVal(o.amountIn,o.from)+" "+o.from.symbol)+'</small></button>';
+  const {side,quote,unit}=pricePair(o.from,o.to);
+  const rate=f?unitPrice(f.part,f.out,o.from,o.to):priceOf(o,o.from,o.to);
+  html+='<div class="listRow"><button data-info="'+i+'"><strong>'+escape(o.from.symbol+' → '+o.to.symbol)+'</strong><small>'+escape(f?readablePrice(rate,true)+" "+unit:shortVal(o.amountIn,o.from)+" "+o.from.symbol)+'</small></button>';
   if(f)html+='<span data-label="卖出数量">'+shortVal(f.part,o.from)+'</span><span>'+escape(shortVal(f.out,o.to)+" "+o.to.symbol)+'</span><span>费 '+shortVal(f.fee,o.from)+'</span>';
-  else html+='<span data-label="净限价">'+num(priceOf(o,o.from,o.to))+'</span><div>'+ratio+'%<div class="progress"><i style="width:'+ratio+'%"></i></div></div><span class="'+(o.cancelled?"":active&&!ratio?"caution":"positive")+'">'+status+'</span>';
+  else html+='<span data-label="'+side+'" title="'+escape(rate+" "+unit)+'">'+escape(readablePrice(rate,true))+' <small class="priceCoin">'+escape(quote.symbol)+'</small></span><div>'+ratio+'%<div class="progress"><i style="width:'+ratio+'%"></i></div></div><span class="'+(o.cancelled?"":active&&!ratio?"caution":"positive")+'">'+status+'</span>';
   html+=!f&&active?'<div class="orderActions"><button class="review" data-info="'+i+'">试算</button><button data-cancel="'+i+'">撤单</button></div></div>':'<button data-info="'+i+'">详情</button></div>';
  });
  $("list").innerHTML=rows.length?html:'<div class="empty">'+(!desk.account?"连接钱包后查看委托":isFill?"暂无成交明细":tab==="open"?"当前没有待成交挂单":"暂无历史订单")+'</div>';
