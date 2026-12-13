@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src https://rpc2.qkiscan.io; base-uri 'none'; form-action 'none'">
+<title>网格模拟盘 · QKSwap</title>
+<!-- CSS -->
+</head>
+<body>
+<svg width="0" height="0" class="defs" aria-hidden="true">
+<symbol id="qmark" viewBox="0 0 40 40"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M20 2a17.5 17.5 0 1 0 8.9 32.57l-5.24-5.25A10.6 10.6 0 1 1 30 23.17l5.35 5.35A17.5 17.5 0 0 0 20 2Z"/><path d="M18.4 18.6h9.2L39 30v9.2L18.4 18.6Z" stroke="none" fill="currentColor"/></symbol>
+<symbol id="sliders" viewBox="0 0 24 24"><path d="M3 6h10m4 0h4M3 17h4m4 0h10"/><circle cx="15" cy="6" r="2.5"/><circle cx="9" cy="17" r="2.5"/></symbol>
+<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5m0-3h.01"/></symbol>
+<symbol id="dload" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+<symbol id="reset" viewBox="0 0 24 24"><path d="M3 5v5h5m-5 0a9 9 0 1 1 2 8"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+</svg>
+<header><div class="wrap flex">
+ <div class="brand"><svg><use href="#qmark"/></svg>QKSwap</div><h1>网格交易</h1>
+ <span class="badge"><i></i>模拟盘</span>
+ <button id="help" aria-label="模拟说明"><svg><use href="#info"/></svg><span>使用说明</span></button>
+</div></header>
+<main class="wrap">
+ <div class="desk">
+  <section class="card market">
+   <div class="flex">
+    <button id="change" title="切换交易对"><span id="logos"></span><b id="instrument"></b><svg><use href="#arrow"/></svg></button>
+    <button class="jump" id="edit"><svg><use href="#sliders"/></svg>配置</button>
+    <span id="state"></span>
+   </div>
+   <div class="flex spotline"><div><strong id="price"></strong><span id="unit"></span></div><span id="delta"></span></div>
+   <div class="flex legend"><span id="source"></span><span class="buy" id="buys"></span><span class="sell" id="sells"></span></div>
+   <div id="chart" role="img" aria-label="网格价格、挂单和最近采样走势"></div>
+   <div class="flex axis"><span id="axisStart"></span><span id="axisEnd"></span></div>
+   <div class="controls">
+    <div class="flex action">
+     <button id="run" class="primary">开始推演</button><button id="down" class="buy">↘ 下探买入</button><button id="up" class="sell">↗ 上探卖出</button>
+     <button id="restart" aria-label="重置当前策略" title="重置当前策略"><svg><use href="#reset"/></svg></button>
+    </div>
+    <div class="flex step" id="manual">
+      <label for="tick">指定池价</label><input id="tick" inputmode="decimal" placeholder="输入模拟价格" autocomplete="off"><button id="step">推进一步</button>
+    </div>
+    <p id="notice" role="status"></p>
+   </div>
+  </section>
+  <section class="card assets">
+   <div class="flex"><h2>模拟账户</h2><small id="currency"></small><button class="push" id="counts" title="查看网格和成交记录"></button></div>
+   <div id="account"></div>
+   <div id="compare"></div>
+   <details id="details"><summary>仓位与费用</summary><div id="position"></div></details>
+  </section>
+  <section class="card book">
+   <div class="flex booktop"><button id="openTab" class="tab selected">当前网格</button><button id="tradeTab" class="tab">成交记录</button><button id="csv" class="push" disabled><svg><use href="#dload"/></svg>导出</button></div>
+   <div id="orders"></div><p id="booknote"></p>
+  </section>
+ </div>
+ <aside>
+ <section id="setup" class="card">
+  <div class="flex"><h2>策略设置</h2><button id="demo" class="push subtle">恢复示例</button></div>
+  <fieldset id="params">
+   <div id="modes" class="tabs"><button data-mode="manual" class="on">自由推演</button><button data-mode="follow">跟随行情</button><button data-mode="history">历史回测</button></div>
+   <p id="modeNote"></p>
+   <div id="period" class="tabs" hidden><button data-span="1200" class="on">近 1,200 块</button><button data-span="3600">近 3,600 块</button></div>
+   <div class="flex fieldTitle"><b>交易对</b><button id="custom" class="subtle push">自定义交易对</button></div>
+   <div class="flex quick"><button data-symbol="WQKI">WQKI</button><button data-symbol="CCT">CCT</button><button data-symbol="LUC">LUC</button><span>/ USDT</span></div>
+   <div class="custom" id="addressFields" hidden>
+    <div id="types" class="tabs"><button data-type="pair" class="on">池子地址</button><button data-type="tokens">两个代币地址</button></div>
+    <div id="pairFields"><label>QKSwap V2 池子地址<input id="pair" autocomplete="off" spellcheck="false" placeholder="0x…"></label>
+     <label class="flip"><input type="checkbox" id="flip">互换基础币与计价币（USDT 始终计价）</label></div>
+    <div id="tokenFields" hidden><label>基础币合约<input id="base" autocomplete="off" spellcheck="false" placeholder="0x…"></label>
+     <label>计价币合约<input id="quote" autocomplete="off" spellcheck="false" placeholder="0x…"></label></div>
+    <button class="wide secondary" id="read">读取并核对池子</button>
+   </div>
+   <div id="preview"></div>
+   <p id="loadStatus" role="status"></p>
+   <div class="grid2">
+    <label>价格下限<input id="low" inputmode="decimal" autocomplete="off"></label>
+    <label>价格上限<input id="high" inputmode="decimal" autocomplete="off"></label>
+   </div>
+   <div class="flex widths"><span>围绕起始价</span><button data-range="5">±5%</button><button data-range="10">±10%</button><button data-range="20">±20%</button></div>
+   <div class="grid2">
+    <label>网格数量<input id="count" inputmode="numeric" maxlength="2" autocomplete="off"></label>
+    <label>分格方式<select id="kind"><option value="linear">等差</option><option value="ratio">等比</option></select></label>
+   </div>
+   <div id="budgetLabel"><div class="flex"><label for="budget" id="budgetText">模拟本金</label><button id="size" class="subtle push" title="用池内计价币储备的千分之一作为每格的模拟金额">每格用池子 0.1%</button></div>
+    <input id="budget" inputmode="decimal" autocomplete="off" placeholder="输入模拟本金"></div>
+   <label>初始仓位<select id="inventory"><option value="dual">双币持仓 · 上卖下买</option><option value="cash">仅计价币 · 先买后卖</option></select></label>
+   <details id="costFields"><summary>手续费、代币税与 Gas</summary>
+    <div class="grid2">
+     <label>平台费 / 每笔 %<input id="service" inputmode="decimal" autocomplete="off"></label>
+     <label>计价币转账税 %<input id="quoteTax" inputmode="decimal" autocomplete="off"></label>
+     <label>基础币买入税 %<input id="buyTax" inputmode="decimal" autocomplete="off"></label>
+     <label>基础币卖出税 %<input id="sellTax" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <label><span id="gasLabel">单笔 Gas 折合计价币</span><input id="gas" inputmode="decimal" autocomplete="off"></label>
+    <p>费率按每次成交计算。代币税需手动输入，未模拟动态税或转账限制。Gas 另计入总盈亏。</p>
+   </details>
+   <div id="summary"></div>
+   <button class="primary wide" id="apply">创建模拟网格</button>
+   <p id="error" role="alert"></p>
+  </fieldset>
+  <p class="muted tail">仅在本机模拟，不连接钱包。切换后台会暂停，不会补算离线成交。</p>
+ </section>
+ </aside>
+</main>
+<footer class="wrap flex"><span>QKSwap · 网格模拟盘</span><span id="saved" class="push"></span><a href="https://github.com/Bu-Qi/qkswap-limit-pages/tree/main/v2/grid" target="_blank" rel="noopener noreferrer">源代码 ↗</a></footer>
+<dialog id="guide">
+ <h2>怎样试跑网格</h2>
+ <p>先点「下探买入」，再点「上探卖出」。成交后，同一格会按实际到账数量挂反向单。点「开始推演」可播放一段预设波动，示例价格和深度仅供体验。</p>
+ <p>用自定义交易对时，输入 QKSwap V2 池子地址或两种代币合约，读取并核对地址后再创建。含 USDT 的池统一显示每枚币值多少 USDT，其他池以右侧代币计价。</p>
+ <p>点「每格用池子 0.1%」可按池内计价币储备试填本金。双币模式把初始资产按起始池价折为本金，上方各格已持币，下方保留买入资金。建仓没有模拟换币成本。单币模式下，高于现价的格子需要先上穿买价才会启用。</p>
+ <p>每格按固定本金循环。同一格完成一买一卖算一轮，先卖后买也计入。买入看含费净买价，卖出看扣费净卖价。池价碰线时，如果到账不够，订单继续等待。越过边界不会追价或扩格。已实现盈亏来自卖出，初始持仓按起始池价计成本。总盈亏包含浮动盈亏并扣除 Gas。「相对持有」用当前净值减去一直持有初始两种币的市值，正数表示跑赢持有。</p>
+ <p>跟随行情约每 15 秒只读一次最新区块。回测只取有 Sync 事件的区块末储备，可能漏掉区块内机会。同一次采样会累计多笔成交的价格影响，下次采样回到观察到的池子。真实成交还受延迟、排序和交易失败影响。</p>
+ <p>仅保存当前策略和最近 500 笔模拟成交。刷新后保持暂停，新建会替换当前记录。模拟结果不代表实际收益。</p>
+ <button id="close" class="primary wide">知道了</button>
+</dialog>
+<!-- JS -->
+</body></html>
