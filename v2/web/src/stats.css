@@ -180,13 +180,6 @@ dialog::backdrop{background:#01080dd4;backdrop-filter:blur(4px)}
 
 .rateUnit{color:#9baec1;font-size:.74rem;white-space:normal}
 
-.readNode{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;padding:7px 14px;font-size:12px}
-.readNode[hidden]{display:none}
-.readNode label{white-space:nowrap;opacity:.82}
-.readNode select{font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:7px;padding:3px 6px;max-width:100%}
-.readNode select option{color:#1d2736;background:#fff}
-.readNode output{font-variant-numeric:tabular-nums;opacity:.85;white-space:nowrap}
-.readNode output.warn{color:#bb7535;opacity:1}
 .bookTabs{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 10px}
 .bookTabs a{display:inline-block;padding:6px 12px;border:1px solid currentColor;border-radius:9px;text-decoration:none}
 .bookTabs a[aria-current]{font-weight:700;background:#d8eee9;color:#125a51}

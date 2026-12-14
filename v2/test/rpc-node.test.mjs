@@ -77,3 +77,13 @@ test("public HTML includes independent controls; the stats page keeps wallet cod
  const demo=html("../web/docs/index.html");
  assert(demo.includes('id="marketNodeBar" hidden')&&demo.includes('id="historyNodeBar" hidden'));
 });
+test("stats only allows the 11 selected HTTPS node origins, and demo stays offline",()=>{
+ const page=file=>readFileSync(new URL(file,import.meta.url),"utf8");
+ const live=page("../web/release/stats/index.html");
+ const origins=live.match(/connect-src ([^;]+);/)[1].split(" ");
+ assert.deepEqual(origins,rpcNodes.map(n=>new URL(n.url).origin));
+ assert.match(page("../web/docs/index.html"),/connect-src 'none';/);
+ for(const html of [live,page("../web/release/index.html")]){
+  assert(html.includes("rpcSheet")&&html.includes("rpcGroups")&&html.includes("rpcChoice"));
+ }
+});

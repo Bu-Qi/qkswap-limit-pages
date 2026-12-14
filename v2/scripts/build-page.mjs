@@ -1,3 +1,4 @@
+import {rpcNodes} from "../web/src/read-node.js";
 import {quoteRelease} from "./pin-quote-fees.mjs";
 import {createRequire} from "node:module";
 import {mkdirSync,writeFileSync,readFileSync} from "node:fs";
@@ -52,7 +53,8 @@ if(!demo){
  html=html.replace("<!-- STATS NAV -->",'<a href="./stats/">挂单统计</a>')
   .replace("<!-- STATS MOBILE -->",'<a href="./stats/" class="statsLink"><svg><use href="#chartMark"/></svg>挂单统计</a>');
 }
-const css=readFileSync(resolve(base,"src/styles.css"),"utf8");
+const nodeStyles=demo?"":readFileSync(resolve(base,"src/node-controls.css"),"utf8");
+const css=readFileSync(resolve(base,"src/styles.css"),"utf8")+nodeStyles;
 if(demo){
  if(/eth_sendTransaction|eth_requestAccounts|window\.ethereum|eth_sign|personal_sign/.test(code))throw Error("Unsafe preview");
  html=html.replace("<title>QKSwap","<title>模拟预览 · QKSwap").replace("<head>",'<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; connect-src \'none\'; base-uri \'none\'; form-action \'none\'">');
@@ -77,8 +79,15 @@ if(!demo){
   }}]});
  const js=result.outputFiles[0].text.replace(/<\/script/gi,"<\\/script");
  if(/eth_send|eth_requestAccounts|window\.ethereum|eth_sign|personal_sign|wallet_switchEthereumChain/.test(js))throw Error("Unexpected wallet code in stats");
- const source=readFileSync(resolve(base,"src/stats.html"),"utf8");
- const style=readFileSync(resolve(base,"src/stats.css"),"utf8");
+ // Restrict dashboard reads to the exact HTTPS origins of the visible presets.
+ const origins=rpcNodes.map(n=>{
+  const u=new URL(n.url);
+  if(u.protocol!=="https:"||u.origin!==n.url)throw Error("Unexpected RPC origin");
+  return u.origin;
+ });
+ const source=readFileSync(resolve(base,"src/stats.html"),"utf8")
+  .replace("connect-src 'none';","connect-src "+origins.join(" ")+";");
+ const style=readFileSync(resolve(base,"src/stats.css"),"utf8")+nodeStyles;
  mkdirSync(resolve(dir,"stats"),{recursive:true});
  writeFileSync(resolve(dir,"stats/index.html"),source.replace("<!-- STYLES -->",()=>"<style>"+style+"</style>").replace("<!-- SCRIPT -->",()=>"<script>"+js+"</script>"));
  console.log("Public order dashboard",resolve(dir,"stats"));

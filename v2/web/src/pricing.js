@@ -1,3 +1,4 @@
+import {cctLimitPool} from "./cct-limit.js";
 import {TOKENS,ZERO,fees,quote,ceil,unitPrice} from "./domain.js";
 
 export const customToken=t=>!Object.values(TOKENS).some(x=>x.address===t.address);
@@ -77,6 +78,7 @@ export async function quoteLot(o,m,part,tax) {
 
 export async function quoteOrder(o,m,tax){
  const lots=await Promise.all(lotSizes(o).map(part=>quoteLot(o,m,part,tax)));
+ for(const l of lots)l.limitPool=cctLimitPool(o,m,l);
  const legs=lots.flatMap(l=>[l.input,l.output]).filter(Boolean);
  return {lots,market:m,from:o.from,to:o.to,
   unknown:legs.some(x=>x.unknown),manual:legs.some(x=>x.source==="manual"),

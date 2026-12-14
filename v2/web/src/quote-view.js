@@ -58,6 +58,32 @@ function breakdown(l,q,heading){
  if(l.required && l.out!=null && l.out<l.required)lines.push(item("距离最低到账还差",amount(l.required-l.out,b)));
  return '<div class="estimateBreak"><strong>'+esc(heading)+'</strong>'+lines.join("")+'</div>';
 }
+// Fee-free spot and the pool price implied by a custom net limit must not be
+// confused with today's fee-free execution *average* for this order size.
+export function cctSpotLine(m,a,b){
+ if(!m||(!isCct(a)&&!isCct(b)))return "";
+ const price=unitPrice(m.rin,m.rout,a,b);
+ const {unit,buy}=pricePair(a,b);
+ return '<div class="poolSpot"><span>当前池价（未扣费）</span><b>'+esc(value(price,buy))+' <small>'+esc(unit)+'</small></b></div>';
+}
+function limitView(q,title){
+ const {lots,from,to,market}=q;
+ const {buy,unit}=pricePair(from,to);
+ const partial=lots.some(l=>l.limitPool?.partialTax),variable=lots.some(l=>l.limitPool?.variable);
+ const heading=partial?"未计 CCT 税":variable?"按当前税率":"估算";
+ const noteText=partial?"仅计入服务费、池费和价格影响。CCT 转账税未核实，不能据此判断成交。":
+  variable?"税率或结算随池价变化，仅按当前区块反推。":"按当前深度反推，实际成交仍以钱包净到账为准。";
+ const columns=lots.map((l,i)=>{
+  const p=l.limitPool?.price;
+  const side=buy?"≤":"≥";
+  const description=p?(l.trigger?"预计触发池价 ":"参考池价 ")+side+" "+p+" "+unit:"当前数据不足";
+  return '<div class="poolPoint"><span>'+(i?"最小拆单":title)+' · '+esc(unit)+'</span><b aria-label="'+esc(description)+'">'+
+    (p?'<em>'+side+'</em> '+esc(value(p,!buy)):"—")+'</b></div>';
+ }).join("");
+ return '<section class="limitPool" aria-label="限价对应的未扣费池价"><div class="poolTitle"><strong>限价对应池价（未扣费）</strong>'+
+  '<span class="'+(partial||variable?'poolWarn':'')+'">'+heading+'</span></div><div class="poolPoints">'+columns+'</div>'+
+  cctSpotLine(market,from,to)+'<p>'+(lots.some(l=>l.limitPool)?noteText:"当前数据不足，无法反推对应池价。")+'</p></section>';
+}
 export function quoteView(q,{remaining=false,open=false}={}){
  const {market:m,lots,from:a,to:b}=q;
  const {buy,sell,unit}=pricePair(a,b);
@@ -71,21 +97,24 @@ export function quoteView(q,{remaining=false,open=false}={}){
   q.dynamic?"动态税按当前区块试算，实际税率可能变化。":"";
  const intro='<div class="estimateTop"><span>池价 <strong>'+esc(value(Number(chartPrice(m,a,b).toPrecision(7))))+'</strong></span><span>'+esc(unit)+'</span></div>';
  const hasCct=isCct(a)||isCct(b);
+ const showLimit=hasCct&&!!full.required;
  const beforeFees=hasCct?lots.map(l=>cctBeforeFeePrice(l.part,m,a,b)):[];
  const showBeforeFee=beforeFees.some(p=>p!=null);
  const table=(lots.some(l=>l.out!=null)||showBeforeFee)?'<div class="estimateGrid '+(lots.length===1?'single':'')+'">'+
   tableRow(buy?"支付 USDT":"卖出数量",lots,(l,i)=>(i?"最小 ":title+" ")+value(units(l.part,a.decimals)),"lotLabel")+
   tableRow(hasCct?(buy?"预计买入净价":sell?"预计卖出净价":"预计实收净价"):(buy?"预计买入价":sell?"预计卖出价":"预计实收价"),lots,l=>value(l.netPrice,buy),"netPrice")+
   (showBeforeFee?tableRow("未扣费价",lots,(_,i)=>value(beforeFees[i],buy),"beforeFeePrice"):"")+
-  tableRow(buy?"触发池价 ≤":"触发池价 ≥",lots,l=>value(l.trigger,!buy),"triggerPrice")+'</div>':"";
+  (showLimit?"":tableRow(buy?"触发池价 ≤":"触发池价 ≥",lots,l=>value(l.trigger,!buy),"triggerPrice"))+'</div>':"";
  const explanation=(showBeforeFee?note("未扣费价不含服务费、池内交易费或代币税，仍计入本笔的价格影响，不作为成交依据。"):"")+
   (taxNotes.length?note(taxNotes.join(" · "),full.input.cost||full.output?.cost?"caution":""):"")+
-  (warning?note(warning,"caution"):"")+(q.settling&&!q.unavailable?note("已计入结算预览，分账累积的税费可能影响结果。"):"")+(q.manual?note("手填税率仅用于估算，合约仍按实际到账校验。"):"");
+  (warning&&!showLimit?note(warning,"caution"):"")+(q.settling&&!q.unavailable?note("已计入结算预览，分账累积的税费可能影响结果。"):"")+(q.manual?note("手填税率仅用于估算，合约仍按实际到账校验。"):"");
  const detail='<details class="estimateDetails"'+(open?" open":"")+'><summary>试算明细</summary>'+
   lots.map((l,i)=>breakdown(l,q,i?"最小拆单":title)).join("")+
-  note((buy?"买入价按支付的 USDT 总额除以实际到账数量计算。":"")+"含 1% 服务费、池内 0.3% 交易费和价格影响。触发池价按当前深度与税率估算。"+(full.outputFee?" 新版 CCT 卖单按实际输出扣费，不显示固定触发池价。":"")+"")+
+  note((buy?"买入价按支付的 USDT 总额除以实际到账数量计算。":"")+"含 1% 服务费、池内 0.3% 交易费和价格影响。触发池价按当前深度与税率估算。"+(showLimit?" 对应池价是扣费前的储备比，按输入侧储备不变估算。":"")+"")+
   (m.block?note("区块 "+Number(BigInt(m.block))):"")+'</details>';
- return '<div class="estimate">'+intro+table+explanation+message(q)+detail+'</div>';
+ const head=showLimit?'<div class="estimateTop"><span>按当前池价试算</span><span>'+esc(unit)+'</span></div>':intro;
+ return (showLimit?limitView(q,title):"")+'<div class="estimate">'+head+table+
+  (showLimit?message(q)+detail.replace("</summary>","</summary>"+explanation):explanation+message(q)+detail)+'</div>';
 }
 export function diagnosticView(lots,checks){
  return '<div class="diagnostic"><strong>合约只读试算</strong>'+

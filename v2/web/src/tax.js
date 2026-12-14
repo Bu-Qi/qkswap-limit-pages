@@ -37,7 +37,7 @@ async function cctTax(read,o,m,side,sender,value,f){
  // leg can itself initiate settlement, a single-transfer preview is unsafe.
  const [threshold,enabled]=await Promise.all([one("feeSettlementThreshold"),one("feeSettlementEnabled")]);
  if(!enabled)return base;
- const service=serviceTransfers(o,f);
+ const service=f.outputFee?[]:serviceTransfers(o,f);
  if(service.some(v=>v*bps/10000n>=threshold))
   return {...base,settling:true,unavailable:"分账也可能触发 CCT 税费结算，请以合约试算为准"};
  if(cost<threshold)return base;
