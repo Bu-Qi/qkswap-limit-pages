@@ -343,3 +343,82 @@ test("partial sale followed by platform withdrawal and another sale preserves op
   await claim(treasury,u);
   assert.equal(await u.balanceOf(book.target),0n);
 });
+
+test("web adapter routes new CCT orders, retains legacy orders and claims two accrued quote currencies",async()=>{
+ const {createRequire}=await import("node:module");
+ const {build}=createRequire(new URL("../web/package.json",import.meta.url))("esbuild");
+ const {FACTORY,TREASURY}=await import("../lib/protocol.mjs");
+ const {TOKENS}=await import("../web/src/domain.js");
+ const {keccak256}=await import("ethers");
+ await rpc.send("evm_setAccountCode",[FACTORY,await rpc.getCode(f.target)]);
+ const fac=f.attach(FACTORY);
+ const tokens=[];
+ for(const [baseToken,known] of [[asset,TOKENS.CCT],[u,TOKENS.USDT],[w,TOKENS.WQKI]]){
+  await rpc.send("evm_setAccountCode",[known.address,await rpc.getCode(baseToken.target)]);
+  const t=baseToken.attach(known.address);
+  tokens.push(t);
+  await tx(t.mint(maker.address,10n*amount));
+ }
+ const [c,usd,wrapped]=tokens;
+ const compiled=compile({[source]:readFileSync(source,"utf8"),[old]:readFileSync(old,"utf8"),[fixtures]:readFileSync(fixtures,"utf8")});
+ async function install(path,name,...args){
+  const a=compiledContract(compiled,path,name);
+  const instance=await new ContractFactory(a.abi,a.bytecode,admin).deploy(...args);
+  await instance.waitForDeployment();
+  const config={contractAddress:instance.target,executor:exec.address,deploymentBlock:(await instance.deploymentTransaction().wait()).blockNumber,
+   runtimeHash:keccak256(await rpc.getCode(instance.target))};
+  return {instance,config,abi:a.abi};
+ }
+ const a=await install(old,"QKSwapLimitOrders",FACTORY,exec.address,TREASURY);
+ const b=await install(source,"QKSwapQuoteFeeOrders",FACTORY,exec.address,TREASURY,c.target,usd.target,wrapped.target);
+ for(const q of [usd,wrapped]){
+  const {instance:p}=await install(fixtures,"TestPair",c.target,q.target);
+  await tx(fac.setPair(c.target,q.target,p.target));
+  await tx(c.mint(p.target,reserve));await tx(q.mint(p.target,reserve));await tx(p.sync());
+ }
+ const result=await build({entryPoints:["web/src/live.js"],bundle:true,platform:"browser",format:"esm",write:false,
+  plugins:[{name:"local",setup(build){
+   build.onResolve({filter:/^build:deployment$/},()=>({path:"test",namespace:"local"}));
+   build.onLoad({filter:/.*/,namespace:"local"},()=>({contents:"export const config="+JSON.stringify(a.config)+";export const abi="+JSON.stringify(a.abi)+";export const quoteRelease="+JSON.stringify({config:b.config,abi:b.abi})+";"}));
+  }}]});
+ const {Desk}=await import("data:text/javascript;base64,"+Buffer.from(result.outputFiles[0].contents).toString("base64"));
+ let account=maker.address;
+ const sends=[];
+ global.window={ethereum:{request:async({method,params})=>{
+  if(method==="eth_accounts" || method==="eth_requestAccounts")return [account];
+  if(method==="eth_sendTransaction"){const t=params[0];assert.equal(t.from,account);assert.equal(BigInt(t.gasPrice),400000000000n);sends.push(t);}
+  return rpc.send(method,params);
+ }}};
+ try{
+  const o=order(c,usd);
+  await tx(a.instance.connect(maker).placeOrder(o));
+  const d=new Desk();await d.connect();await d.sync();
+  assert.equal(d.orders.length,1);
+  assert.equal(d.orders[0].book,a.instance.target);
+  assert.equal((await d.funding(TOKENS.CCT,TOKENS.USDT)).otherReserved,amount);
+  assert.equal(d.contractFor(TOKENS.CCT,TOKENS.USDT),b.instance.target);
+  const saved=[];
+  for(const [q,to] of [[usd,TOKENS.USDT],[wrapped,TOKENS.WQKI]]){
+   const newOrder=order(c,q);
+   await d.place(newOrder,TOKENS.CCT,to,3600,()=>{});
+   await d.sync();
+   const stored=d.orders.find(x=>x.book===b.instance.target&&x.tokenOut===to.address);
+   assert(stored);
+   assert.equal(await c.allowance(maker.address,a.instance.target),0n);
+   assert.equal(await c.allowance(maker.address,b.instance.target),amount);
+   await tx(b.instance.connect(exec).fillOrder(stored,amount,amount,{gasLimit:625000}));
+   saved.push(stored);
+  }
+  const oldOrder=d.orders.find(x=>x.book===a.instance.target);
+  await d.cancel(oldOrder);assert.equal(sends.at(-1).to,a.instance.target);
+  await d.sync();assert.equal(d.orders.find(x=>x.book===a.instance.target).cancelled,true);
+  account=ref.address;const inviter=new Desk();await inviter.connect();await inviter.sync();
+  assert.equal(inviter.rewards.length,2);assert(inviter.rewards.every(r=>r.accrued));
+  const credits=await inviter.claimables();assert.deepEqual(credits.map(r=>r.asset.symbol),["USDT","WQKI"]);
+  for(const {asset:token,amount:credit} of credits){
+   assert(credit>0n);await inviter.claim(token);assert.equal(sends.at(-1).to,b.instance.target);
+   assert.equal(await b.instance.claimable(token.address,ref.address),0n);
+  }
+  assert.deepEqual((await inviter.claimables()).map(x=>x.amount),[0n,0n]);
+ }finally{delete global.window}
+});

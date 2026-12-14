@@ -1,0 +1,13 @@
+{
+  "chainId": 20181205,
+  "contractAddress": "0x8d11F262263Ef19de5E9311e21CD0D6Ca0cF5915",
+  "executor": "0xd0A37FC167002670F36cf020Fd41cBc415A9CB5f",
+  "factory": "0x4cB5B19e8316743519072170886355B0e2C717cF",
+  "treasury": "0xe3D2cc908CB0702A9e349F83c79A5bfb43df84Fa",
+  "asset": "0xE8377eCb0F32f0C16025d5cF360D6C9e2EA66Adf",
+  "usdt": "0xDF0e293CC3c7bA051763FF6b026DA0853D446E38",
+  "wqki": "0x835F6dF988B6f51c9477D49e96aDBbc644ba97a2",
+  "deploymentBlock": 38375263,
+  "explorerRuntimeHexSha256": "b61cac0d4dc25eb35ce48728be1e90f14dc8d80f1468dd10aeafbfdd57dba8d4",
+  "transactionHash": "0x5ed88ef3d88310e0ea1855c3e8f9545d749794cf2d472a76dda2379c74a40222"
+}

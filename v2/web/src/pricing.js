@@ -1,4 +1,4 @@
-import {TOKENS,fees,quote,ceil,unitPrice} from "./domain.js";
+import {TOKENS,ZERO,fees,quote,ceil,unitPrice} from "./domain.js";
 
 export const customToken=t=>!Object.values(TOKENS).some(x=>x.address===t.address);
 export function parseTax(s) {
@@ -30,10 +30,20 @@ export function requiredReserve(required,credit,rin,bps=0n) {
  const adjusted=credit*997n;
  return ceil(gross*(rin*1000n+adjusted),adjusted);
 }
+export function quoteFee(base,referrer=ZERO,carry=0n){
+ const referred=!!referrer&&referrer!==ZERO;
+ const sum=base+carry;
+ const fee=sum/100n-carry/100n;
+ const reward=referred?sum/500n:0n;
+ return {fee,reward,platform:fee-reward,valid:base>=(referred?500n:100n)};
+}
 export function inputBreakdown(o,part) {
  const rem=o.remaining??o.amountIn;
- const f=fees(o,part,rem);
- return {...f,part,required:o.minOut?ceil(o.minOut*part,o.amountIn):null};
+ const outputFee=o.quoteFee&&o.from.address===TOKENS.CCT.address;
+ const asset=o.quoteFee?(outputFee?o.to:o.from):o.from;
+ const f=!o.quoteFee?fees(o,part,rem):outputFee?{net:part,fee:null,outputFee}:
+  {...quoteFee(part,o.referrer,o.feeCarry),net:part-quoteFee(part,o.referrer,o.feeCarry).fee};
+ return {...f,feeAsset:asset,part,required:o.minOut?ceil(o.minOut*part,o.amountIn):null};
 }
 
 export async function quoteLot(o,m,part,tax) {
@@ -41,6 +51,7 @@ export async function quoteLot(o,m,part,tax) {
  const input=await tax("sell",f.net,f);
  const base={...f,input};
  if(input.unknown||input.extra||input.unavailable)return base;
+ if(f.valid===false)return {...base,input:{...input,unavailable:"金额低于合约最小计费单位"}};
  if(input.cost<0n||input.cost>f.net)throw Error("卖出税异常");
  const credit=f.net-input.cost;
  const rin=m.rin+(input.addIn??0n),rout=m.rout-(input.takeOut??0n);
@@ -50,13 +61,16 @@ export async function quoteLot(o,m,part,tax) {
  const data={...base,credit,gross,output};
  if(output.unknown||output.extra||output.unavailable)return data;
  if(output.cost<0n||output.cost>gross)throw Error("买入税异常");
- const out=gross-output.cost;
+ const creditOut=gross-output.cost;
+ const outputFees=f.outputFee?quoteFee(creditOut,o.referrer,o.feeCarry):null;
+ if(outputFees&&!outputFees.valid)return {...data,output:{...output,unavailable:"预计到账低于合约最小计费单位"}};
+ const out=creditOut-(outputFees?.fee??0n);
  // Never extrapolate a moving tax on the price-setting pair or a settlement
  // that changes that pair. We can still show the estimate at this block.
  const sensitive=input.linked||output.linked||input.settling||output.settling;
- const target=!sensitive && f.required && output.bps!=null
+ const target=!f.outputFee && !sensitive && f.required && output.bps!=null
   ? requiredReserve(f.required,credit,rin,output.bps):null;
- return {...data,out,netPrice:unitPrice(part,out,o.from,o.to),
+ return {...data,...outputFees,out,netPrice:unitPrice(part,out,o.from,o.to),
   meets:f.required!=null && out>=f.required,
   trigger:target?unitPrice(m.rin,target,o.from,o.to,true):null};
 }

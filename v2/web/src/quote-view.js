@@ -27,6 +27,7 @@ function message(q){
  }
  if(q.unknown)return note("自定义代币税率未知。可在交易页为同一交易对填写税率，免税请填 0。","caution");
  const last=small??full;
+ if(last.out==null)return note("本区块未能估算净价","caution");
  if(!full.required)return note("输入净限价，查看预计触发池价");
  if(full.meets)return note("整笔预计达标，仍需以合约执行为准","positive");
  if(small?.meets)return note("最小拆单预计达标，整笔仍未达标","positive");
@@ -37,7 +38,7 @@ function tableRow(key,lots,format,cls=""){
 }
 function breakdown(l,q,heading){
  const a=q.from,b=q.to;
- const lines=[item("卖出数量",amount(l.part,a)),item("服务费（含邀请奖励）",amount(l.fee,a))];
+ const lines=[item("卖出数量",amount(l.part,a)),item("服务费（含邀请奖励）",l.fee==null?"按成交结算":amount(l.fee,l.feeAsset??a))];
  if(l.input.cost!=null && l.input.source!=="plain")lines.push(item("卖出"+legTax(l.input),amount(l.input.cost,a)));
  if(l.credit!=null)lines.push(item("预计入池",amount(l.credit,a)),item("池子转出",amount(l.gross,b)));
  if(l.output?.cost!=null && l.output.source!=="plain")lines.push(item("买入"+legTax(l.output),amount(l.output.cost,b)));
@@ -66,7 +67,7 @@ export function quoteView(q,{remaining=false,open=false}={}){
   (warning?note(warning,"caution"):"")+(q.settling&&!q.unavailable?note("已计入结算预览，分账累积的税费可能影响结果。"):"")+(q.manual?note("手填税率仅用于估算，合约仍按实际到账校验。"):"");
  const detail='<details class="estimateDetails"'+(open?" open":"")+'><summary>试算明细</summary>'+
   lots.map((l,i)=>breakdown(l,q,i?"最小拆单":title)).join("")+
-  note((buy?"买入价按支付的 USDT 总额除以实际到账数量计算。":"")+"含 1% 服务费、池内 0.3% 交易费和价格影响。触发池价按当前深度与税率估算。")+
+  note((buy?"买入价按支付的 USDT 总额除以实际到账数量计算。":"")+"含 1% 服务费、池内 0.3% 交易费和价格影响。触发池价按当前深度与税率估算。"+(full.outputFee?" 新版 CCT 卖单按实际输出扣费，不显示固定触发池价。":"")+"")+
   (m.block?note("区块 "+Number(BigInt(m.block))):"")+'</details>';
  return '<div class="estimate">'+intro+table+explanation+message(q)+detail+'</div>';
 }

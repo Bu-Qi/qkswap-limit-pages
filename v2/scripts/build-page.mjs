@@ -1,3 +1,4 @@
+import {quoteRelease} from "./pin-quote-fees.mjs";
 import {createRequire} from "node:module";
 import {mkdirSync,writeFileSync,readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
@@ -31,11 +32,14 @@ if(mode==="--verified"){
  // Compile verification only. Never emit or serve a transaction-enabled test build.
  config={contractAddress:"0x0000000000000000000000000000000000000000",executor:null,deploymentBlock:0,runtimeHash:"0x"};
 }
+const quote=demo?null:quoteRelease();
+if(quote&&(quote.config.chainId!==Number(CHAIN_ID)||quote.config.executor!==config.executor&&mode!=="--test-build"||
+   quote.config.factory!==FACTORY||quote.config.treasury!==TREASURY))throw Error("Quote-fee deployment does not match release");
 const {outputFiles}=await build({entryPoints:[resolve(base,"src/app.js")],bundle:true,loader:{".png":"dataurl",".jpg":"dataurl"},minify:true,write:false,format:"iife",target:"es2022",legalComments:"inline",
  plugins:[{name:"mode",setup(b){
   b.onResolve({filter:/^build:desk$/},()=>({path:resolve(base,demo?"src/demo.js":"src/live.js")}));
   b.onResolve({filter:/^build:deployment$/},()=>({path:"config",namespace:"pinned"}));
-  b.onLoad({filter:/.*/,namespace:"pinned"},()=>({contents:"export const config="+JSON.stringify(config)+";export const abi="+JSON.stringify(artifact.abi)+";"}));
+  b.onLoad({filter:/.*/,namespace:"pinned"},()=>({contents:"export const config="+JSON.stringify(config)+";export const abi="+JSON.stringify(artifact.abi)+";export const quoteRelease="+JSON.stringify(quote&&{config:quote.config,abi:quote.abi})+";"}));
  }}]});
 const code=outputFiles[0].text.replace(/<\/script/gi,"<\\/script");
 if(mode==="--test-build"){
@@ -45,8 +49,8 @@ if(mode==="--test-build"){
 }
 let html=readFileSync(resolve(base,"src/index.html"),"utf8");
 if(!demo){
- html=html.replace("<!-- STATS NAV -->",'<a href="./stats/">挂单统计</a>')
-  .replace("<!-- STATS MOBILE -->",'<a href="./stats/" class="statsLink"><svg><use href="#chartMark"/></svg>统计</a>');
+ html=html.replace("<!-- STATS NAV -->",'<a href="./stats/">旧版挂单统计</a>')
+  .replace("<!-- STATS MOBILE -->",'<a href="./stats/" class="statsLink"><svg><use href="#chartMark"/></svg>旧版统计</a>');
 }
 const css=readFileSync(resolve(base,"src/styles.css"),"utf8");
 if(demo){

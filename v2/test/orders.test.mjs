@@ -215,7 +215,7 @@ test("EIP-1193 adapter end to end on isolated chain: verify, approve, place, exe
  const result=await build({entryPoints:["web/src/live.js"],bundle:true,platform:"browser",format:"esm",write:false,minify:true,
   plugins:[{name:"local",setup(b){
    b.onResolve({filter:/^build:deployment$/},()=>({path:"test",namespace:"local"}));
-   b.onLoad({filter:/.*/,namespace:"local"},()=>({contents:"export const config="+JSON.stringify(config)+";export const abi="+JSON.stringify(artifact.abi)+";"}));
+   b.onLoad({filter:/.*/,namespace:"local"},()=>({contents:"export const config="+JSON.stringify(config)+";export const abi="+JSON.stringify(artifact.abi)+";export const quoteRelease=null;"}));
   }}]});
  const {Desk}=await import("data:text/javascript;base64,"+Buffer.from(result.outputFiles[0].contents).toString("base64"));
  const methods=[];
@@ -232,7 +232,7 @@ test("EIP-1193 adapter end to end on isolated chain: verify, approve, place, exe
  try{
   const desk=new Desk();
   const from={address:tokenIn.target,symbol:"AA",decimals:0},to={address:tokenOut.target,symbol:"BB",decimals:0};
-  desk.tokens=[from,to];
+  desk.tokens.splice(0,desk.tokens.length,from,to);
   assert.equal(await desk.connect(),maker.address);
   assert.equal((await desk.market(from,to)).spot,1);
   const o=terms();delete o.deadline;delete o.salt;
@@ -303,7 +303,7 @@ test("EIP-1193 adapter end to end on isolated chain: verify, approve, place, exe
   assert.equal(methods.filter(m=>m==="eth_sendTransaction").length,calls+1);
   assert.equal((await desk.funding(from)).reserved,22000n);
   global.window.ethereum.request=async q=>q.method==="eth_getCode"?"0x00":get(q);
-  await assert.rejects(desk.guard(),/字节码/);
+  await assert.rejects(desk.old.guard(),/字节码/);
  }finally{delete global.window}
 });
 
