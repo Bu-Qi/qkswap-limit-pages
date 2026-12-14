@@ -4,6 +4,7 @@ import luc from "../icons/luc.jpg";
 import {TOKENS,EXPLORER,short,percent,ZERO,pricePair,readablePrice} from "./domain.js";
 import {labels,fmtTime,pairName,totals,selectOrders,quantity,netPrice,executionPrice,issue,toCSV} from "./stats-data.js";
 import {SnapshotReader} from "./stats-chain.js";
+import {mountNodes} from "./node-controls.js";
 import {manifest,abi} from "build:stats";
 
 const $=id=>document.getElementById(id);
@@ -21,7 +22,11 @@ const compact=s=>s.length>14?Number(s).toLocaleString("en-US",{maximumSignifican
 const num=(n,t)=>esc(compact(quantity(n,t)));
 const badge=o=>'<span class="badge '+o.status+'">'+labels[o.status]+'</span>';
 const line=(name,value)=>'<div class="line"><span>'+esc(name)+'</span><b>'+esc(value)+'</b></div>';
-const reader=new SnapshotReader(manifest,abi);
+const node=mountNodes("history",$("historyNode"),$("historyLatency"),source=>{
+ reader=new SnapshotReader(manifest,abi,source.batch);
+ refresh();
+},()=>!busy);
+let reader=new SnapshotReader(manifest,abi,node.client.batch);
 let snapshot=null,summary=null,scope="open",page=0,rows=[],busy=false;
 const size=20;
 const statuses=["waiting","partial","filled","cancelled","expired"];
@@ -132,7 +137,8 @@ $("download").onclick=()=>{
 };
 async function refresh(){
  if(busy||$("detail").open)return;
- busy=true;$("refresh").disabled=true;$("led").className="busy";
+ busy=true;$("refresh").disabled=$("historyNode").disabled=true;$("led").className="busy";
+ node.measure();
  try{
   const data=await reader.sync(note=>{if(!snapshot)text("loading",note)});
   if(data!==snapshot){
@@ -147,7 +153,7 @@ async function refresh(){
   $("led").className="warn";$("warning").hidden=false;$("loading").hidden=true;
   text("status","同步失败");
   text("warning",snapshot?"无法核实最新区块，已保留上次成功快照。请稍后刷新。":"无法核实链上数据，请检查网络后点击刷新。");
- }finally{busy=false;$("refresh").disabled=false}
+ }finally{busy=false;$("refresh").disabled=$("historyNode").disabled=false}
 }
 selectScope("open");$("refresh").onclick=refresh;
 setInterval(()=>{if($("auto").checked&&!document.hidden)refresh()},30000);

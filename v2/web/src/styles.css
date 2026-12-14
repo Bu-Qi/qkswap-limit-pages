@@ -578,3 +578,11 @@ body.chartOpen .mobNav{display:none}
  .barNumbers span{display:grid}
  .chartHeading{flex-wrap:wrap}
 }
+
+.readNode{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;padding:7px 14px;font-size:12px}
+.readNode[hidden]{display:none}
+.readNode label{white-space:nowrap;opacity:.82}
+.readNode select{font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:7px;padding:3px 6px;max-width:100%}
+.readNode select option{color:#1d2736;background:#fff}
+.readNode output{font-variant-numeric:tabular-nums;opacity:.85;white-space:nowrap}
+.readNode output.warn{color:#bb7535;opacity:1}

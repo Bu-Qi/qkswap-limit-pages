@@ -54,38 +54,40 @@ class Book {
    return this.account;
   }catch(e){this.account=null;throw e}
  }
- async token(address){
+ async token(address,read=this.read){
   const a=addressOf(address);
   let t=this.tokens.find(t=>t.address===a);
   if(t)return t;
-  t=await readToken(this.read,a);
+  t=await readToken(read,a);
   t.symbol=t.symbol.replace(/[^\w.\-\u4e00-\u9fa5]/gu,"").slice(0,12)||"TOKEN";
-  this.tokens.push(t);return t;
+  if(read===this.read)this.tokens.push(t);
+  return t;
  }
  async balance(t){
   return this.account?(await call(this.read,tokenABI,t.address,"balanceOf",[this.account]))[0]:null;
  }
- taxReader(block){
+ taxReader(block,read=this.read){
   const cache=new Map();
   return (to,method,...args)=>{
    const key=[to,method,...args].join("/");
    if(!cache.has(key)){
     if(cache.size>=100)cache.clear();
-    cache.set(key,call(this.read,taxABI,to,method,args,block).catch(e=>{cache.delete(key);throw e}));
+    cache.set(key,call(read,taxABI,to,method,args,block).catch(e=>{cache.delete(key);throw e}));
    }
    return cache.get(key);
   };
  }
- async market(a,b,at){
-  const block=at??toQuantity(await this.read("eth_blockNumber"));
-  const pair=await requirePair(this.read,a.address,b.address,block);
-  const [[r0,r1],[t0]]=await Promise.all(["getReserves","token0"].map(k=>call(this.read,pairABI,pair,k,[],block)));
+ async market(a,b,at,source=null,tape=this.tape){
+  const read=source?.read??this.read;
+  const block=at??(source?(await source.probe()).block.number:toQuantity(await read("eth_blockNumber")));
+  const pair=await requirePair(read,a.address,b.address,block);
+  const [[r0,r1],[t0]]=await Promise.all(["getReserves","token0"].map(k=>call(read,pairABI,pair,k,[],block)));
   if(t0!==a.address&&t0!==b.address)throw Error("交易池代币不匹配");
   const [rin,rout]=t0===a.address?[r0,r1]:[r1,r0];
   if(!rin||!rout)throw Error("直接交易池没有足够储备");
-  return {pair,token0:t0,rin,rout,block,taxRead:this.taxReader(block),spot:Number(units(rout,b.decimals))/Number(units(rin,a.decimals))};
+  return {pair,token0:t0,rin,rout,block,source,tape,taxRead:this.taxReader(block,read),spot:Number(units(rout,b.decimals))/Number(units(rin,a.decimals))};
  }
- history(...args){return this.tape.load(...args)}
+ history(m,...args){return (m.tape??this.tape).load(m,...args)}
  preview(o,market,manual) {
   return quoteOrder(o,market,liveTax(o,market,market.taxRead,manual));
  }
@@ -232,22 +234,29 @@ class Book {
   if(o.maker!==this.account)throw Error("仅下单钱包可撤单");
   try{await this.submit(this.contract,this.abi.encodeFunctionData("cancelOrder",[o]))}catch(e){throw Error(readableError(e))}
  }
- async logs(start,end,topics){
+ async logs(start,end,topics,read=this.read){
   if(start>end)return [];
   try{
-   return await this.read("eth_getLogs",[{address:this.contract,fromBlock:toQuantity(start),toBlock:toQuantity(end),topics}]);
+   const rows=await read("eth_getLogs",[{address:this.contract,fromBlock:toQuantity(start),toBlock:toQuantity(end),topics}]);
+   if(read!==this.read&&(!Array.isArray(rows)||rows.length>=1000))
+    throw Object.assign(Error("节点未返回完整的历史日志"),{code:-32005});
+   return rows;
   }catch(e){
-   if(end-start<1000)throw e;
+   if(end-start<1000||read!==this.read&&![-32000,-32002,-32005].includes(e.code))throw e;
    const mid=Math.floor((start+end)/2);
-   return [...await this.logs(start,mid,topics),...await this.logs(mid+1,end,topics)];
+   return [...await this.logs(start,mid,topics,read),...await this.logs(mid+1,end,topics,read)];
   }
  }
- async sync(){
+ async sync(source,valid=()=>true){
   if(!this.account)return;
-  const head=Number(BigInt(await this.read("eth_blockNumber")));
+  const read=source?.read??this.read;
+  const top=source?(await source.probe()).block:null;
+  const head=Number(BigInt(top?.number??await read("eth_blockNumber")));
+  if(!Number.isSafeInteger(head)||head<this.pin.deploymentBlock)throw Error("节点高度落后");
+  if(top&&keccak256(await read("eth_getCode",[this.contract,top.number]))!==this.pin.runtimeHash)throw Error("限价合约代码校验失败");
   const me=zeroPadValue(this.account,32);
   const from=this.pin.deploymentBlock;
-  const [a,b]=await Promise.all([this.logs(from,head,[this.topic("OrderPlaced"),null,me]),this.logs(from,head,[this.topic("OrderPlaced"),null,null,me])]);
+  const [a,b]=await Promise.all([this.logs(from,head,[this.topic("OrderPlaced"),null,me],read),this.logs(from,head,[this.topic("OrderPlaced"),null,null,me],read)]);
   const placed=new Map();
   for(const l of [...a,...b]){
    if(l.removed || addressOf(l.address)!==this.contract)continue;
@@ -258,7 +267,7 @@ class Book {
   const ids=[...placed.keys()];
   const rewards=[];
   for(let i=0;i<ids.length;i+=30){
-   const events=await this.logs(from,head,[[this.topic("OrderFilled"),this.topic("OrderCancelled")],ids.slice(i,i+30)]);
+   const events=await this.logs(from,head,[[this.topic("OrderFilled"),this.topic("OrderCancelled")],ids.slice(i,i+30)],read);
    for(const l of events){
     if(l.removed||addressOf(l.address)!==this.contract)continue;
     const {name,args}=this.abi.parseLog(l);const o=placed.get(args.id);if(!o)continue;
@@ -268,17 +277,18 @@ class Book {
     if(o.referrer===this.account)rewards.push({token:this.isQuote?args.feeToken:o.tokenIn,amount:args.reward,hash:l.transactionHash,accrued:this.isQuote});
    }
   }
-  const alloc=async addr=>this.token(addr).catch(()=>({address:addr,decimals:0,symbol:"原始单位"}));
+  const alloc=async addr=>this.token(addr,read).catch(()=>({address:addr,decimals:0,symbol:"原始单位"}));
   const mine=[...placed.values()].filter(o=>o.maker===this.account).reverse();
   for(const o of mine){
    [o.from,o.to]=await Promise.all([alloc(o.tokenIn),alloc(o.tokenOut)]);
    for(const fill of o.fills)fill.feeAsset=await alloc(fill.feeToken);
-   const [s]=await call(this.read,this.abi,this.contract,"state",[o.id],toQuantity(head));
+   const [s]=await call(read,this.abi,this.contract,"state",[o.id],toQuantity(head));
    if(s===0n)throw Error("订单索引同步中，请稍后刷新");
    o.cancelled=s===2n;o.remaining=s===1n?0n:s>2n?s-2n:o.remaining;
   }
   for(const r of rewards)r.asset=await alloc(r.token);
-  this.orders=mine;this.rewards=rewards;
+  if(top&&(await read("eth_getBlockByNumber",[top.number,false])).hash!==top.hash)throw Error("同步期间区块有变化");
+  if(valid()){this.orders=mine;this.rewards=rewards}
  }
 }
 
@@ -303,11 +313,13 @@ export class Desk {
  }
  token(...a){return this.old.token(...a)}
  balance(...a){return this.old.balance(...a)}
- market(...a){return this.old.market(...a)}
+ setMarketSource(source){this.marketSource=source;this.marketTape=new PoolHistory(source.batch)}
+ setHistorySource(source){this.orderSource=source;this.syncTicket=(this.syncTicket??0)+1}
+ market(a,b,at,reference){return this.old.market(a,b,at,reference?.source??this.marketSource,reference?.tape??this.marketTape)}
  history(...a){return this.old.history(...a)}
  async preview(o,m,manual){
   const quote=o.book?this.byAddress(o.book).isQuote:!!this.pick(o.from,o.to).isQuote;
-  const feeCarry=quote&&o.id?(await call(this.new.read,this.new.abi,this.new.contract,"feeCarry",[o.id],m.block))[0]:0n;
+  const feeCarry=quote&&o.id?(await call(m.source?.read??this.new.read,this.new.abi,this.new.contract,"feeCarry",[o.id],m.block))[0]:0n;
   return this.old.preview({...o,quoteFee:quote,feeCarry},m,manual);
  }
  inspect(o,...a){return this.byAddress(o.book).inspect(o,...a)}
@@ -316,9 +328,13 @@ export class Desk {
  place(o,a,b,...p){return this.pick(a,b).place(o,a,b,...p)}
  cancel(o){return this.byAddress(o.book).cancel(o)}
  async sync(){
-  const [old,quote]=await Promise.allSettled([this.old.sync(),this.new?.sync()]);
-  const ready=[old.status==="fulfilled"?this.old:null,quote.status==="fulfilled"?this.new:null].filter(Boolean);
-  this.orders=ready.flatMap(b=>b.orders);this.rewards=ready.flatMap(b=>b.rewards);
+  const ticket=this.syncTicket=(this.syncTicket??0)+1;
+  const valid=()=>this.syncTicket===ticket;
+  const [old,quote]=await Promise.allSettled([this.old.sync(this.orderSource,valid),this.new?.sync(this.orderSource,valid)]);
+  if(!valid())return;
+  const books=[this.old,this.new].filter(Boolean);
+  // Retain a previously verified book if the selected RPC's history is unavailable.
+  this.orders=books.flatMap(b=>b.orders);this.rewards=books.flatMap(b=>b.rewards);
   this.syncWarning=[old.status==="rejected"?"旧合约":null,quote.status==="rejected"?"新版 CCT 合约":null].filter(Boolean).join("、");
  }
  async claimables(){

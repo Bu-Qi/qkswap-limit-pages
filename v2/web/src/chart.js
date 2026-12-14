@@ -199,8 +199,8 @@ export function createChart(desk,demo,refresh){
  controls();expand(pref("open")!=="0");
  new ResizeObserver(request).observe(el);
  return {
-  update(m,a,b,failed){
-   const id=a.address+"/"+b.address;
+  update(m,a,b,failed,sourceId){
+   const id=a.address+"/"+b.address+"/"+(sourceId??"");
    if(key!==id){
     invalidate();key=id;bars=visible=[];view=tape=null;target=0;reset();
    }

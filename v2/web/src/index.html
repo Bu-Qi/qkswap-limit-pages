@@ -47,6 +47,10 @@
     <div class="ticker"><strong id="spot">—</strong><span id="unit">USDT</span><b id="change" hidden></b></div>
     <button type="button" id="expandChart" aria-expanded="true" aria-label="收起 K 线" aria-controls="plot"><svg viewBox="0 0 64 28" id="spark" aria-hidden="true"></svg><span>K 线</span><svg><use href="#chevron"/></svg></button>
    </div>
+   <div class="readNode" id="marketNodeBar" hidden>
+    <label for="marketNode">行情节点</label><select id="marketNode"></select>
+    <output id="marketLatency" title="从当前浏览器查询 QKI 主网链 ID 和最新区块的往返时间">—</output>
+   </div>
    <div id="plot">
     <div class="chartTools">
      <div class="spans" id="period" role="group" aria-label="K 线周期">
@@ -107,6 +111,10 @@
   </section>
   <section class="card orders" id="orders">
    <div class="tabs"><button data-tab="open" class="chosen">当前挂单 <span id="count">0</span></button><button data-tab="history">历史订单</button><button data-tab="fills">成交明细</button><span class="grow"></span><button id="refresh" aria-label="刷新订单"><svg><use href="#resetIcon"/></svg></button></div>
+   <div class="readNode" id="historyNodeBar" hidden>
+    <label for="historyNode">订单节点</label><select id="historyNode"></select>
+    <output id="historyLatency" title="从当前浏览器查询 QKI 主网链 ID 和最新区块的往返时间">—</output>
+   </div>
    <div id="list"></div>
    <section id="lab" class="lab"><div class="row"><strong><svg><use href="#chartMark"/></svg>模拟行情</strong><span id="scenarioLabel">对最新挂单生效</span></div>
     <div class="scenarios"><button id="testQuote">按现价检查</button><button id="thin">模拟部分成交</button><button id="full">模拟全部达标</button></div>

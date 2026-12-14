@@ -24,8 +24,12 @@
 </div></header>
 <main class="wrap">
  <div class="heading flex">
-  <div><h1>挂单统计</h1><div class="sub">QKI 主网 · 限价合约全部钱包</div></div>
+  <div><h1>挂单统计</h1><div class="sub">QKI 主网 · 旧版限价合约全部钱包</div></div>
   <div class="auto flex"><label><input id="auto" type="checkbox" checked> 每 30 秒</label><button id="refresh"><svg><use href="#refreshIcon"/></svg>刷新</button></div>
+ </div>
+ <div class="readNode">
+  <label for="historyNode">订单节点</label><select id="historyNode"></select>
+  <output id="historyLatency" title="从当前浏览器查询 QKI 主网链 ID 和最新区块的往返时间">—</output>
  </div>
  <div class="sync flex" role="status"><i id="led"></i><span id="status">连接 QKI 节点…</span><span id="height"></span></div>
  <div id="warning" hidden role="alert"></div>

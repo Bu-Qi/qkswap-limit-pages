@@ -1,4 +1,15 @@
-import {units,pricePair,chartPrice} from "./domain.js";
+import {TOKENS,units,pricePair,unitPrice,chartPrice} from "./domain.js";
+
+const cct=TOKENS.CCT.address.toLowerCase();
+const isCct=t=>t.address.toLowerCase()===cct;
+
+// Display-only comparison for the same order size. Removing all fees
+// leaves a constant-product swap at the pre-transfer pool reserves.
+export function cctBeforeFeePrice(part,{rin,rout},from,to){
+ if((!isCct(from)&&!isCct(to))||part<=0n||rin<=0n||rout<=0n)return null;
+ const received=part*rout/(rin+part);
+ return received>0n?unitPrice(part,received,from,to):null;
+}
 
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const amount=(v,asset)=>units(v,asset.decimals)+" "+asset.symbol;
@@ -59,11 +70,16 @@ export function quoteView(q,{remaining=false,open=false}={}){
  const warning=q.linked?"税率随本池价格变化，无法给出固定触发价。":q.settling?"本次卖出可能触发税费结算，池价会变化。":
   q.dynamic?"动态税按当前区块试算，实际税率可能变化。":"";
  const intro='<div class="estimateTop"><span>池价 <strong>'+esc(value(Number(chartPrice(m,a,b).toPrecision(7))))+'</strong></span><span>'+esc(unit)+'</span></div>';
- const table=lots.some(l=>l.out!=null)?'<div class="estimateGrid '+(lots.length===1?'single':'')+'">'+
+ const hasCct=isCct(a)||isCct(b);
+ const beforeFees=hasCct?lots.map(l=>cctBeforeFeePrice(l.part,m,a,b)):[];
+ const showBeforeFee=beforeFees.some(p=>p!=null);
+ const table=(lots.some(l=>l.out!=null)||showBeforeFee)?'<div class="estimateGrid '+(lots.length===1?'single':'')+'">'+
   tableRow(buy?"支付 USDT":"卖出数量",lots,(l,i)=>(i?"最小 ":title+" ")+value(units(l.part,a.decimals)),"lotLabel")+
-  tableRow(buy?"预计买入价":sell?"预计卖出价":"预计实收价",lots,l=>value(l.netPrice,buy),"netPrice")+
+  tableRow(hasCct?(buy?"预计买入净价":sell?"预计卖出净价":"预计实收净价"):(buy?"预计买入价":sell?"预计卖出价":"预计实收价"),lots,l=>value(l.netPrice,buy),"netPrice")+
+  (showBeforeFee?tableRow("未扣费价",lots,(_,i)=>value(beforeFees[i],buy),"beforeFeePrice"):"")+
   tableRow(buy?"触发池价 ≤":"触发池价 ≥",lots,l=>value(l.trigger,!buy),"triggerPrice")+'</div>':"";
- const explanation=(taxNotes.length?note(taxNotes.join(" · "),full.input.cost||full.output?.cost?"caution":""):"")+
+ const explanation=(showBeforeFee?note("未扣费价不含服务费、池内交易费或代币税，仍计入本笔的价格影响，不作为成交依据。"):"")+
+  (taxNotes.length?note(taxNotes.join(" · "),full.input.cost||full.output?.cost?"caution":""):"")+
   (warning?note(warning,"caution"):"")+(q.settling&&!q.unavailable?note("已计入结算预览，分账累积的税费可能影响结果。"):"")+(q.manual?note("手填税率仅用于估算，合约仍按实际到账校验。"):"");
  const detail='<details class="estimateDetails"'+(open?" open":"")+'><summary>试算明细</summary>'+
   lots.map((l,i)=>breakdown(l,q,i?"最小拆单":title)).join("")+

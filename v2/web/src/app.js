@@ -4,6 +4,7 @@ import lucIcon from "../icons/luc.jpg";
 import {Desk,demo,demoRef} from "build:desk";
 import {TOKENS,buildTerms,units,ceil,fees,amountOf,percent,priceOf,unitPrice,chartPrice,pricePair,readablePrice,short,addressOf,ZERO,unexpired,TREASURY,EXPLORER} from "./domain.js";
 import {createChart} from "./chart.js";
+import {mountNodes} from "./node-controls.js";
 import {customToken,parseTax} from "./pricing.js";
 import {planFunding,reviewFunding} from "./funding.js";
 import {referencePools,feeEstimates} from "./fee-values.js";
@@ -68,7 +69,21 @@ function renderPair(){
  $("unit").classList.toggle("usdtUnit",buy||sell);
 }
 const chart=createChart(desk,demo,()=>safe(refreshMarket));
-function renderPrice(failed=false){chart.update(market,from,to,failed)}
+let marketNode,historyNode;
+function renderPrice(failed=false){chart.update(market,from,to,failed,marketNode?.client.id)}
+if(!demo){
+ $("marketNodeBar").hidden=$("historyNodeBar").hidden=false;
+ marketNode=mountNodes("market",$("marketNode"),$("marketLatency"),source=>{
+  desk.setMarketSource(source);
+  market=null;feeMarkets=null;renderPrice();update();
+  safe(refreshMarket);
+ },()=>!loading);
+ historyNode=mountNodes("history",$("historyNode"),$("historyLatency"),source=>{
+  desk.setHistorySource(source);safe(refreshOrders);
+ },()=>!loading);
+ desk.setMarketSource(marketNode.client);
+ desk.setHistorySource(historyNode.client);
+}
 // Tax estimates only live in this tab, scoped by pair, direction and leg.
 const manualRates=new Map();
 const pairKey=(a,b)=>a.address+"/"+b.address;
@@ -281,20 +296,27 @@ function update(){
 async function refreshMarket(){
  const key=++queue;
  const a=from,z=to;
+ marketNode?.measure();
  const [p,b]=await Promise.allSettled([desk.market(a,z),desk.account?desk.funding(a,z):null]);
  if(key!==queue)return;
  market=p.status==="fulfilled"?p.value:null;funding=b.status==="fulfilled"?b.value:null;
  balance=funding?.free??null;
  feeMarkets=null;
- if(market)referencePools(a,z,market,(...args)=>desk.market(...args)).then(pools=>{
-  if(key===queue){feeMarkets=pools;renderFunding()}
- });
+ if(market){
+  const reference=market;
+  referencePools(a,z,reference,(x,y,block)=>desk.market(x,y,block,reference)).then(pools=>{
+   if(key===queue){feeMarkets=pools;renderFunding()}
+  });
+ }
  if(!market)log(p.reason?.message||"无直连交易池");
  if(b.status==="rejected")log("余额查询失败，请检查网络");
  renderPrice(p.status==="rejected");update();
 }
+async function refreshOrders(){
+ historyNode?.measure();await desk.sync();renderOrders();
+}
 async function refresh(){
- await refreshMarket();await desk.sync();renderOrders();
+ await Promise.all([refreshMarket(),refreshOrders()]);
 }
 async function changePair(a,b){
  if(loading)return;
