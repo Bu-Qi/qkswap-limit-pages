@@ -1,0 +1,82 @@
+{
+  "simulation": "Independent eth_simulateV1 runs with an empty test address, virtual QKI, real token and pool state. Count only Transfer events from the fill. No broadcasts.",
+  "fillsBeforeClaim": 1,
+  "parent": 38375195,
+  "parentHash": "0x10afe825937485b860f672599f9276314e8f708f9066a68b3c5661bb5648273c",
+  "parentTime": "2026-12-14T10:27:51.000Z",
+  "cctImplementation": "0xffD054cA830E594A2BDdb06C1f17a821a9dc32F4",
+  "sender": "0x0000000000000000000000000000000038c0fee1",
+  "power": "0",
+  "whitelisted": false,
+  "parentTaxBps": 8576,
+  "scenarios": [
+    {
+      "quote": "USDT",
+      "direction": "sell 10000 CCT",
+      "previous": {
+        "version": "v2",
+        "CCT_transfer_events": 8,
+        "quote_transfer_events": 5,
+        "all_token_transfer_events": 14,
+        "fillGas": 575933,
+        "makerNet": "24.642402",
+        "feeSymbol": "CCT",
+        "nominalFee": "100.0",
+        "nominalReferral": "20.0",
+        "sellerTaxQueryBps": 8576
+      },
+      "current": {
+        "version": "quote",
+        "CCT_transfer_events": 4,
+        "quote_transfer_events": 6,
+        "all_token_transfer_events": 11,
+        "fillGas": 559422,
+        "makerNet": "24.642351",
+        "feeSymbol": "USDT",
+        "nominalFee": "0.248912",
+        "nominalReferral": "0.049782",
+        "sellerTaxQueryBps": 8576,
+        "platformClaimed": "0.19913",
+        "inviterClaimed": "0.049782",
+        "claimGas": [
+          73474,
+          52408
+        ]
+      }
+    },
+    {
+      "quote": "WQKI",
+      "direction": "sell 10000 CCT",
+      "previous": {
+        "version": "v2",
+        "CCT_transfer_events": 8,
+        "quote_transfer_events": 1,
+        "all_token_transfer_events": 14,
+        "fillGas": 565043,
+        "makerNet": "10.112916779944245251",
+        "feeSymbol": "CCT",
+        "nominalFee": "100.0",
+        "nominalReferral": "20.0",
+        "sellerTaxQueryBps": 8584
+      },
+      "current": {
+        "version": "quote",
+        "CCT_transfer_events": 4,
+        "quote_transfer_events": 2,
+        "all_token_transfer_events": 11,
+        "fillGas": 540218,
+        "makerNet": "10.112240802064518899",
+        "feeSymbol": "WQKI",
+        "nominalFee": "0.10214384648550019",
+        "nominalReferral": "0.020428769297100038",
+        "sellerTaxQueryBps": 8584,
+        "platformClaimed": "0.081715077188400152",
+        "inviterClaimed": "0.020428769297100038",
+        "claimGas": [
+          63884,
+          42818
+        ]
+      }
+    }
+  ]
+}
