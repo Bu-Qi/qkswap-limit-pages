@@ -1,9 +1,14 @@
 import {CHAIN_ID,RPC} from "./domain.js";
 
+// The full operator-supplied list is opt-in. Only the chosen entry receives
+// requests; failed TLS/CORS/chain checks never trigger a different provider.
 export const rpcNodes=Object.freeze([
- Object.freeze({id:"rpc2",label:"QKI 公共节点 2",url:RPC}),
- Object.freeze({id:"rpc3",label:"QKI 公共节点 3",url:"https://rpc3.qkiscan.io"})
-]);
+ {id:"rpc2",label:"qkiscan.io · 节点 2",url:RPC},
+ {id:"rpc3",label:"qkiscan.io · 节点 3",url:"https://rpc3.qkiscan.io"},
+ {id:"rpc1",label:"qkiscan.io · 节点 1",url:"https://rpc1.qkiscan.io"},
+ ...[1,2,3].map(i=>({id:"qkirpc"+i,label:"qkirpc.org · 节点 "+i,url:"https://rpc"+i+".qkirpc.org"})),
+ ...["116.62.144.117","118.178.121.168","101.132.39.198","8.210.130.36","139.224.206.117"].map(host=>({id:"ip-"+host,label:"IP 直连 · "+host,url:"https://"+host}))
+].map(Object.freeze));
 export const defaultRpcNode=rpcNodes[0].id;
 const resolve=id=>rpcNodes.find(n=>n.id===id);
 const allow=new Set(["eth_blockNumber","eth_getBlockByNumber","eth_chainId","eth_getCode","eth_call","eth_getLogs"]);

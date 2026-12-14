@@ -24,9 +24,10 @@
 </div></header>
 <main class="wrap">
  <div class="heading flex">
-  <div><h1>挂单统计</h1><div class="sub">QKI 主网 · 旧版限价合约全部钱包</div></div>
+  <div><h1>挂单统计</h1><div class="sub" id="bookSubtitle">QKI 主网 · 公开挂单</div></div>
   <div class="auto flex"><label><input id="auto" type="checkbox" checked> 每 30 秒</label><button id="refresh"><svg><use href="#refreshIcon"/></svg>刷新</button></div>
  </div>
+ <nav id="bookTabs" class="bookTabs" aria-label="选择限价合约"></nav>
  <div class="readNode">
   <label for="historyNode">订单节点</label><select id="historyNode"></select>
   <output id="historyLatency" title="从当前浏览器查询 QKI 主网链 ID 和最新区块的往返时间">—</output>
@@ -44,6 +45,7 @@
    <div id="assets" hidden></div>
   </section>
   <section class="card book" id="book">
+   <p class="bookNote" id="fundingNote">余额与授权仅核对当前合约，不计入另一版挂单占用。</p>
    <div class="bar flex"><div id="tabs"></div><button id="download" aria-label="导出筛选结果为 CSV"><svg><use href="#downloadIcon"/></svg>导出 CSV</button></div>
    <div class="filters">
     <label class="query"><svg><use href="#searchIcon"/></svg><input type="search" aria-label="搜索订单" id="query" placeholder="钱包地址、订单 ID、代币或交易哈希" autocomplete="off"></label>
@@ -55,10 +57,10 @@
    <div id="list"></div><div id="paging" class="flex" hidden><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div>
   </section>
   <details class="about"><summary>统计口径与数据来源</summary>
-   <p>从 V2 合约部署区块开始，按订单 ID 合并多次成交。待成交包括仍有效的未成交和部分成交订单，撤单与过期余量不再计入。截止时间按区块时间判定，页面均使用北京时间。</p>
-   <p>WQKI、CCT、LUC 与 USDT 交易时统一显示每枚的 USDT 价格。买单显示最高买价，卖单显示最低卖价。旧订单按原始委托数量和最低到账量换算，列表中的长小数会取近似值。</p>
-   <p>同一钱包卖出同一币种的所有有效余量合并检查。异常包括余额不足、授权不足或未能读取。试算只针对当前区块的整笔余量和最小可拆单，不代表执行服务一定会成交。</p>
-   <p>分币汇总按代币地址区分。服务费与邀请奖励按合约记录的扣费额统计，转账税可能减少实际收款。筛选只影响订单列表和 CSV 导出，顶部统计始终覆盖全部钱包。区块重组可能改变最近的结果。</p>
+   <p>从当前选择的合约部署区块开始，按订单 ID 合并多次成交。待成交包括仍有效的未成交和部分成交订单，撤单与过期余量不再计入。截止时间按区块时间判定，页面均使用北京时间。</p>
+   <p>WQKI、CCT、LUC 与 USDT 交易时统一显示每枚的 USDT 价格。买单显示最高买价，卖单显示最低卖价。限价按原始委托数量和最低到账量换算，列表中的长小数会取近似值。</p>
+   <p>同一钱包在当前合约内卖出同一币种的有效余量合并检查，不计入另一版挂单占用。异常包括余额不足、授权不足或未能读取。试算只针对当前区块的整笔余量和最小可拆单，不代表执行服务一定会成交。</p>
+   <p>分币汇总按代币地址区分。旧版费用按卖出币结算；新版 CCT 费用按 USDT 或 WQKI 计提，不代表未领取奖励。代币税与服务费分开。筛选只影响订单列表和 CSV 导出，顶部统计始终覆盖全部钱包。区块重组可能改变最近的结果。</p>
   </details>
  </div>
  <footer><a id="contract" target="_blank" rel="noopener">限价合约 ↗</a><span id="since"></span><a href="https://github.com/Bu-Qi/qkswap-limit-pages/tree/main/v2" target="_blank" rel="noopener">GitHub 源码 ↗</a></footer>

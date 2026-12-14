@@ -32,10 +32,12 @@ export class SnapshotReader {
  }
  async events(start,end){
   if(start>end)return [];
-  const q=["eth_getLogs",{address:this.m.contractAddress,fromBlock:toQuantity(start),toBlock:toQuantity(end)}];
+  const topics=["OrderPlaced","OrderFilled","OrderCancelled"].map(name=>this.api.getEvent(name).topicHash);
+  const q=["eth_getLogs",{address:this.m.contractAddress,fromBlock:toQuantity(start),toBlock:toQuantity(end),topics:[topics]}];
   const [response]=await this.run([q]);
   if(response.error||response.result?.length>=1000){
-   if(end-start<1)throw Error("区块日志不完整");
+   const canSplit=!response.error||[-32000,-32002,-32005,-32602].includes(response.error.code);
+   if(end-start<1||!canSplit||response.error&&end-start<64)throw Error("节点未能提供完整历史日志");
    const mid=Math.floor((start+end)/2);
    return [...await this.events(start,mid),...await this.events(mid+1,end)];
   }
@@ -55,7 +57,7 @@ export class SnapshotReader {
   return events;
  }
  async assets(orders,tag){
-  const addrs=[...new Set(orders.flatMap(o=>[o.tokenIn,o.tokenOut]))].filter(a=>!this.tokens.has(a));
+  const addrs=[...new Set(orders.flatMap(o=>[o.tokenIn,o.tokenOut,o.feeToken]))].filter(a=>!this.tokens.has(a));
   const raw=await this.run(addrs.flatMap(a=>["symbol","decimals"].map(fn=>call(token,a,fn,[],tag))));
   const assets=new Map(this.tokens);
   addrs.forEach((address,i)=>{
@@ -88,7 +90,7 @@ export class SnapshotReader {
    for(const e of chunk)changed.add(e.id);
   }
   let orders;
-  try{orders=project(events,now)}
+  try{orders=project(events,now,this.m.quoteFee===true)}
   catch(e){this.prev=null;throw e}
   const groups=fundingGroups(orders);
   const check=orders.filter(o=>!stillValid||changed.has(o.id)||o.active);
@@ -105,7 +107,8 @@ export class SnapshotReader {
   let idx=check.length;
   for(const g of groups.values()){g.balance=uint(results[idx++]);g.allowance=uint(results[idx++])}
   for(const o of orders){
-   o.from=assets.get(o.tokenIn);o.to=assets.get(o.tokenOut);
+   o.from=assets.get(o.tokenIn);o.to=assets.get(o.tokenOut);o.feeAsset=assets.get(o.feeToken);
+   o.contractAddress=target;
    if(o.active)o.funding=groups.get(fundingKey(o));
   }
   this.prev={head,now,tag,hash:header.hash,events,orders,groups};
@@ -116,7 +119,7 @@ export class SnapshotReader {
   if(!o.active)return [];
   const sizes=lotSizes(o);
   const results=await this.run(sizes.map(part=>["eth_call",{
-   from:this.m.executor,to:this.m.contractAddress,gas:toQuantity(625000),gasPrice:toQuantity(400000000000n),
+   from:this.m.executor,to:this.m.contractAddress,gas:toQuantity(1250000),gasPrice:toQuantity(400000000000n),
    data:this.api.encodeFunctionData("fillOrder",[o,part,o.remaining])
   },snapshot.tag]));
   return sizes.map((part,i)=>{

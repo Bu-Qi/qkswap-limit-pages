@@ -57,7 +57,9 @@ test("history preference is independent of market, persists, and refreshes the a
   const select={replaceChildren(...options){this.options=options}},status={classList:{toggle(){}}};
   const chosen=[];
   const control=mountNodes("history",select,status,client=>chosen.push(client));
-  assert.equal(select.options.length,2);
+  assert.equal(select.options.length,11);
+  assert.equal(new Set(rpcNodes.map(n=>n.url)).size,11);
+  assert(rpcNodes.every(n=>URL.canParse(n.url)&&new URL(n.url).protocol==="https:"));
   const target=rpcNodes.find(n=>n.id!==control.client.id).id;
   select.value=target;select.onchange();
   assert.equal(chosen[0].id,target);

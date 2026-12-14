@@ -1,4 +1,5 @@
 import {units,priceOf,pricePair,unitPrice} from "./domain.js";
+import {cctFeeToken} from "./books.js";
 
 export const labels={all:"全部挂单",open:"待成交",waiting:"未成交",partial:"部分成交",filled:"已成交",cancelled:"已撤单",expired:"已到期"};
 export const matches=(o,key)=>key==="all"||key===o.status||(key==="open"&&o.active);
@@ -19,7 +20,7 @@ export function fmtTime(t){
 
 // An order may be filled several times before cancellation or expiry.
 // Keep the unsold portion of closed orders separate from the live book.
-export function project(events,now){
+export function project(events,now,quoteFee=false){
  const map=new Map(),seen=new Map();
  for(const e of [...events].sort((a,b)=>a.block-b.block||a.index-b.index)){
   const key=e.block+"/"+e.index;
@@ -31,14 +32,17 @@ export function project(events,now){
   seen.set(key,e);
   if(e.kind==="OrderPlaced"){
    if(map.has(e.id))throw Error("挂单编号重复");
-   map.set(e.id,{...e.order,id:e.id,placed:e,remaining:e.order.amountIn,sold:0n,received:0n,
+   const feeToken=quoteFee?cctFeeToken(e.order.tokenIn,e.order.tokenOut):e.order.tokenIn;
+   if(!feeToken)throw Error("新版 CCT 交易对不匹配");
+   map.set(e.id,{...e.order,id:e.id,quoteFee,feeToken,placed:e,remaining:e.order.amountIn,sold:0n,received:0n,
     fee:0n,reward:0n,deadline:Number(e.order.deadline),fills:[],cancel:null});
    continue;
   }
   const o=map.get(e.id);
   if(!o||o.cancel||!o.remaining)throw Error("缺少对应挂单或交易顺序异常");
   if(e.kind==="OrderFilled"){
-   if(e.part<=0n||e.part>o.remaining||e.reward>e.fee)throw Error("成交日志异常");
+   if(e.part<=0n||e.part>o.remaining||e.reward>e.fee||quoteFee&&e.feeToken!==o.feeToken)
+    throw Error("成交日志或费用币种异常");
    o.fills.push(e);o.sold+=e.part;o.received+=e.netOut;o.remaining-=e.part;
    o.fee+=e.fee;o.reward+=e.reward;
   }else if(e.kind==="OrderCancelled")o.cancel=e;
@@ -82,8 +86,9 @@ export function totals(orders){
  }
  for(const o of orders){
   counts.all++;counts[o.status]++;makers.add(o.maker);fills+=o.fills.length;
-  const a=asset(o.from),b=asset(o.to);
-  a.sold+=o.sold;b.received+=o.received;a.fee+=o.fee;a.reward+=o.reward;a.platform+=o.platform;
+  const a=asset(o.from),b=asset(o.to),settlement=asset(o.feeAsset??(o.feeToken===o.to.address?o.to:o.from));
+  a.sold+=o.sold;b.received+=o.received;
+  settlement.fee+=o.fee;settlement.reward+=o.reward;settlement.platform+=o.platform;
   const key=pairKey(o),p=pairs.get(key)??{key,name:pairName(o),from:o.from,to:o.to,total:0,open:0,pending:0n};
   p.total++;
   if(o.active){counts.open++;p.open++;p.pending+=o.pending;a.open++;a.pending+=o.pending}
@@ -109,14 +114,15 @@ const cell=x=>{
  return '"'+s.replaceAll('"','""')+'"';
 };
 export function toCSV(orders,block){
- const rows=[["快照区块","订单 ID","下单钱包","状态","挂单时间（北京）","截止时间（北京）","卖出币","卖出合约","买入币","买入合约","委托量","已成交卖出","未售出（含已关闭）","有效待成交","最低实收","净限价","实际到账","成交次数","服务费（卖出币）","平台份额","邀请份额","邀请人","同币资金覆盖","挂单交易","成交交易","撤单交易","限价类型","单价单位","成交均价"]];
+ const rows=[["快照区块","订单 ID","下单钱包","状态","挂单时间（北京）","截止时间（北京）","卖出币","卖出合约","买入币","买入合约","委托量","已成交卖出","未售出（含已关闭）","有效待成交","最低实收","净限价","实际到账","成交次数","服务费（结算币）","平台份额","邀请份额","邀请人","同币资金覆盖","挂单交易","成交交易","撤单交易","限价类型","单价单位","成交均价","费用币种","订单合约"]];
  for(const o of orders){
-  const a=x=>quantity(x,o.from),b=x=>quantity(x,o.to);
+  const a=x=>quantity(x,o.from),b=x=>quantity(x,o.to),feeAsset=o.feeAsset??(o.feeToken===o.to.address?o.to:o.from);
+  const f=x=>quantity(x,feeAsset);
   const {side,unit}=pricePair(o.from,o.to);
   rows.push([block,o.id,o.maker,labels[o.status],fmtTime(o.placed.time),fmtTime(o.deadline),
    o.from.symbol,o.tokenIn,o.to.symbol,o.tokenOut,a(o.amountIn),a(o.sold),a(o.remaining),a(o.pending),
-   b(o.minOut),netPrice(o),b(o.received),o.fills.length,a(o.fee),a(o.platform),a(o.reward),o.referrer,
-   o.active?issue(o.funding):"",o.placed.hash,o.fills.map(f=>f.hash).join(" "),o.cancel?.hash,side,unit,executionPrice(o)]);
+   b(o.minOut),netPrice(o),b(o.received),o.fills.length,f(o.fee),f(o.platform),f(o.reward),o.referrer,
+   o.active?issue(o.funding):"",o.placed.hash,o.fills.map(f=>f.hash).join(" "),o.cancel?.hash,side,unit,executionPrice(o),feeAsset.symbol,o.contractAddress]);
  }
  return "\ufeff"+rows.map(row=>row.map(cell).join(",")).join("\r\n");
 }

@@ -49,8 +49,8 @@ if(mode==="--test-build"){
 }
 let html=readFileSync(resolve(base,"src/index.html"),"utf8");
 if(!demo){
- html=html.replace("<!-- STATS NAV -->",'<a href="./stats/">旧版挂单统计</a>')
-  .replace("<!-- STATS MOBILE -->",'<a href="./stats/" class="statsLink"><svg><use href="#chartMark"/></svg>旧版统计</a>');
+ html=html.replace("<!-- STATS NAV -->",'<a href="./stats/">挂单统计</a>')
+  .replace("<!-- STATS MOBILE -->",'<a href="./stats/" class="statsLink"><svg><use href="#chartMark"/></svg>挂单统计</a>');
 }
 const css=readFileSync(resolve(base,"src/styles.css"),"utf8");
 if(demo){
@@ -67,11 +67,13 @@ console.log(demo?"Offline simulation":"Live wallet build",dir);
 // read-only fill simulation are included, with no wallet connection.
 if(!demo){
  const manifest={...config,chainId:Number(CHAIN_ID)};
- const readAbi=artifact.abi.filter(i=>i.type==="event"||i.type==="error"||["state","fillOrder"].includes(i.name));
+ const readAbi=abi=>abi.filter(i=>i.type==="event"&&["OrderPlaced","OrderFilled","OrderCancelled"].includes(i.name)||i.type==="error"||["state","fillOrder"].includes(i.name));
+ const books=[{id:"legacy",label:"旧版限价",manifest,abi:readAbi(artifact.abi)}];
+ if(quote)books.unshift({id:"cct",label:"新版 CCT",manifest:{...quote.config,quoteFee:true},abi:readAbi(quote.abi)});
  const result=await build({entryPoints:[resolve(base,"src/stats.js")],bundle:true,minify:true,write:false,format:"iife",target:"es2022",
   loader:{".png":"dataurl",".jpg":"dataurl"},legalComments:"inline",plugins:[{name:"stats",setup(b){
    b.onResolve({filter:/^build:stats$/},()=>({path:"stats",namespace:"public"}));
-   b.onLoad({filter:/.*/,namespace:"public"},()=>({contents:"export const manifest="+JSON.stringify(manifest)+";export const abi="+JSON.stringify(readAbi)+";"}));
+   b.onLoad({filter:/.*/,namespace:"public"},()=>({contents:"export const books="+JSON.stringify(books)+";"}));
   }}]});
  const js=result.outputFiles[0].text.replace(/<\/script/gi,"<\\/script");
  if(/eth_send|eth_requestAccounts|window\.ethereum|eth_sign|personal_sign|wallet_switchEthereumChain/.test(js))throw Error("Unexpected wallet code in stats");
