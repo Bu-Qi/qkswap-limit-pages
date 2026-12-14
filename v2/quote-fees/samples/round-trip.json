@@ -1,0 +1,36 @@
+{
+  "mode": "eth_call with ephemeral code and simulated balance. No blockchain writes. Amounts in atoms, CCT decimals 8. Gas measurements are nested calls with warm state, not transaction estimates.",
+  "height": 38375195,
+  "hash": "0x10afe825937485b860f672599f9276314e8f708f9066a68b3c5661bb5648273c",
+  "at": "2026-12-14T10:27:51.000Z",
+  "previousContract": "0xB85d22Cc24c906F88631c4FdDA608e1E52Ea6962",
+  "previousRuntimeVerified": true,
+  "results": [
+    {
+      "token": "USDT",
+      "quoteDecimals": 6,
+      "budget": "1000000",
+      "assetReceived": "5620096586",
+      "saleNet": "138731",
+      "saleGross": "140132",
+      "referral": "2280",
+      "platform": "9121",
+      "buyGas": "233864",
+      "sellGas": "170527",
+      "claimGas": "57333"
+    },
+    {
+      "token": "WQKI",
+      "quoteDecimals": 18,
+      "budget": "1000000000000000000",
+      "assetReceived": "13542019328",
+      "saleNet": "138807247026896292",
+      "saleGross": "140209340431208375",
+      "referral": "2280418680862416",
+      "platform": "9121674723449667",
+      "buyGas": "219679",
+      "sellGas": "153723",
+      "claimGas": "47743"
+    }
+  ]
+}
