@@ -31,23 +31,49 @@ function pair(){
  const token=sym(), usd=tokens.find(t=>t.symbol==='USDT');
  return $('side').value==='buy'?[usd,token]:[token,usd];
 }
+function draft(){
+ const [input,output]=pair();
+ return {input,output,quantity:$('amount').value,extra:input.symbol==='LUC'?$('extra').value:'0',
+  limit:$('limit').value,minPart:$('part').value,hours:Number($('hours').value)};
+}
+function preview(){
+ const q=draft(),[a,b]=[q.input,q.output];
+ $('previewPair').textContent=a.symbol+' → '+b.symbol;
+ $('approvalHint').textContent='最大授权只给当前卖出币 '+a.symbol+'，同币种后续挂单可复用。';
+ $('previewNumbers').hidden=true;
+ if(!q.quantity.trim()||!q.limit.trim()){
+  $('review').textContent='填写数量和限价后显示。这里不是实时行情。';
+  return;
+ }
+ try{
+  const o=makeOrder({...q,maker:d.admin,epoch:1,deadline:1,salt:1});
+  $('previewDebit').textContent=fmt(o.maxDebit,a.decimals)+' '+a.symbol;
+  $('previewNet').textContent=fmt(o.minReceive,b.decimals)+' '+b.symbol;
+  $('review').textContent=BigInt(o.maxDebit)>BigInt(o.sellAmount)?
+   '* 按整单最大扣款折算；实扣较少时，最低净收按相同限价比例计算。不是实际成交报价。':
+   '* 按整单限价计算。实际成交量、到账和 Gas 以链上结果为准。';
+  $('previewNumbers').hidden=false;
+ }catch(e){$('review').textContent=e.message;}
+}
 function shape(){
  const [a,b]=pair(),s=quoteAxis(a,b);
+ $('sellSide').setAttribute('aria-pressed',String(!s.buy));
+ $('buySide').setAttribute('aria-pressed',String(s.buy));
  $('priceLabel').textContent=s.label+'（'+s.unit+'）';
  $('amountLabel').textContent='名义卖出量（'+a.symbol+'）';
  $('partLabel').textContent='最小拆单（'+a.symbol+'）';
  $('extraBox').hidden=a.symbol!=='LUC';
  $('extraBox').style.display=a.symbol==='LUC'?'grid':'none';
+ preview();
 }
-async function form(epoch){
- if(epoch%2n!==1n)throw Error('当前钱包不在交易名单内');
- const [input,output]=pair(),b=await req('eth_getBlockByNumber',['latest',false]);
- const hours=Number($('hours').value);
+async function form(epoch,q,owner){
+ if(epoch%2n!==1n||owner!==user)throw Error('钱包或交易权限已变化。');
+ const b=await req('eth_getBlockByNumber',['latest',false]),hours=q.hours;
  if(!Number.isInteger(hours)||hours<1||hours>720)throw Error('有效期请输入 1 至 720 小时');
  const now=Number(BigInt(b.timestamp));
  if(Math.abs(Date.now()/1000-now)>120)throw Error('节点区块过旧，暂停签单');
  const salt=BigInt('0x'+Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join(''))||1n;
- return makeOrder({maker:user,epoch,input,output,quantity:$('amount').value,extra:input.symbol==='LUC'?$('extra').value:'0',limit:$('limit').value,minPart:$('part').value,deadline:now+hours*3600,salt});
+ return makeOrder({...q,maker:owner,epoch,deadline:now+hours*3600,salt});
 }
 async function send(to,data,label){
  const hash=await req('eth_sendTransaction',[{from:user,to,data,value:'0x0'}]);
@@ -139,10 +165,12 @@ $('approve').onclick=act(async()=>{
  }
 });
 $('order').onsubmit=act(async()=>{
- const o=await form(await verify()),[a,b]=pair();
+ const q=draft(),owner=user,[a,b]=[q.input,q.output];
+ const o=await form(await verify(),q,owner);
  const [balance,limit]=await Promise.all([call(o.tokenIn,M.balanceOf+w(user)),call(o.tokenIn,M.allowance+w(user)+w(d.address))]);
  if(BigInt(balance)<BigInt(o.maxDebit)||BigInt(limit)<BigInt(o.sellAmount))throw Error('钱包余额或当前合约授权不足。');
  if(!confirm('卖出：最多扣 '+fmt(o.maxDebit,a.decimals)+' '+a.symbol+'\n整单最低净收（按最大扣款）：'+fmt(o.minReceive,b.decimals)+' '+b.symbol+'\n订单金额、地址和价格会在链上公开。继续？'))return;
+ if(BigInt(o.epoch)!==await verify()||owner!==user)throw Error('钱包或交易权限已变化，已停止。');
  if(await send(d.address,M.place+ord(o),'挂单'))await refresh();
 });
 $('refresh').onclick=act(refresh);
@@ -154,5 +182,7 @@ for(const [id,enabled] of [['add',true],['remove',false]])$(id).onclick=act(asyn
  await send(d.address,M.setMembers+w(64)+w(enabled?1:0)+w(a.length)+a.map(w).join(''),enabled?'加入名单':'移除名单');
 });
 for(const id of ['asset','side'])$(id).onchange=shape;
+for(const [id,value] of [['sellSide','sell'],['buySide','buy']])$(id).onclick=()=>{ $('side').value=value;shape(); };
+$('order').addEventListener('input',preview);
 for(const event of ['accountsChanged','chainChanged'])wallet?.on?.(event,()=>{user='';allowed=false;$('admin').hidden=true;$('orders').replaceChildren();message('账户或网络已变化，请重新连接。');render();});
 shape();render();
