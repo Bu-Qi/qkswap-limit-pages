@@ -10,3 +10,5 @@ input,select,textarea,.asset-picker,.side-picker{background-color:#172330;border
 @media(max-width:560px){.frame{padding:0 10px}.topbar{height:50px}.hero h1{font-size:1.11rem}.hero{gap:7px;margin-top:7px}.card{padding:12px}.workbench{gap:10px;margin-top:5px}.market-head h2{font-size:1.02rem}.market-readout{gap:4px}.market-readout strong{font-size:1.28rem}.market-delta{font-size:.65rem}.market-node{margin-top:8px}.chart-toolbar{padding-top:8px;gap:5px}.chart-switch button,.order-tabs [data-order-view]{font-size:.71rem;padding:4px 5px}.plot-shell{min-height:220px}.market-foot{font-size:.67rem}.trade-card .limit-first{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.trade-card .limit-first .field{padding:7px 8px}.wallet #status:not(:empty){max-width:100%}}
 
 .mobile-order-link{display:none}@media(max-width:560px){.mobile-order-link{display:inline-block}}@media(max-width:400px){.quick-nav .network{display:none}}
+
+.market-plot .trendLine{fill:none}
