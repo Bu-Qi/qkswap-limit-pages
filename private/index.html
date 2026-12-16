@@ -39,7 +39,7 @@ input,select,textarea{width:100%;min-width:0;border-radius:11px;border:1px solid
 <label class="field"><span>有效小时数</span><input id="hours" type="number" min="1" max="720" value="24" required></label>
 <label id="extraBox" class="field wide-small"><span>允许额外扣款上限（LUC）</span><input id="extra" inputmode="decimal" value="0"></label>
 </div><p id="review" class="note"></p><div class="form-hint"><span aria-hidden="true">ⓘ</span><p class="note">仍有池费、代币税和网络 Gas；订单价格、金额和钱包地址公开上链。</p></div>
-<div class="actions form-actions"><button type="button" class="btn secondary" id="approve" disabled>按本单数量授权</button><button class="btn primary" id="place" disabled>确认并链上挂单</button></div></form>
+<div class="actions form-actions"><button type="button" class="btn secondary" id="approve" disabled>最大额度授权</button><button class="btn primary" id="place" disabled>确认并链上挂单</button></div></form>
 </section>
 <aside class="rail" aria-label="挂单与名单">
 <section class="card order-panel" aria-labelledby="myOrders"><header class="card-head"><div><p class="kicker">PORTFOLIO</p><h2 id="myOrders">我的挂单</h2></div></header><p class="note">仅查询当前钱包在私人版的订单。撤单需钱包确认。</p><button id="refresh" type="button" class="btn secondary" disabled>查询链上订单</button><ol id="orders"></ol></section>
@@ -48,5 +48,5 @@ input,select,textarea{width:100%;min-width:0;border-radius:11px;border:1px solid
 </div>
 </main>
 <footer class="foot"><span>仅比较指定交易路径，不保证成交。签名前请核对币种、数量、合约和 Gas。</span><a href="https://github.com/Bu-Qi/qkswap-limit-pages/tree/main/private">公开源码 ↗</a></footer>
-</div><script src="./app.js" type="module"></script></body>
+</div><script src="./app.js?v=max-approval-1" type="module"></script></body>
 </html>

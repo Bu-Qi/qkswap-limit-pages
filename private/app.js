@@ -6,6 +6,7 @@ if(!answer.ok)throw Error('缺少已核验部署清单');
 const d=await answer.json(), wallet=window.ethereum;
 let user='',allowed=false,busy=false;
 const tokens=d.tokens;
+const MAX_APPROVAL=(1n<<256n)-1n, LARGE_APPROVAL=(1n<<128n)-1n;
 const w=x=>typeof x==='string'&&/^0x[0-9a-f]{40}$/i.test(x)?x.slice(2).toLowerCase().padStart(64,'0'):BigInt(x).toString(16).padStart(64,'0');
 const words=x=>x.slice(2).match(/.{64}/g)||[];
 const int=w=>BigInt('0x'+w), addr=x=>'0x'+x.slice(-40).toLowerCase();
@@ -103,13 +104,39 @@ $('connect').onclick=act(async()=>{
  $('admin').hidden=user.toLowerCase()!==d.admin.toLowerCase();
  message(user+' · '+(allowed?'在交易名单内':'不在交易名单内'));
 });
+async function canApprove(owner,token,amount){
+ try{
+  const out=await req('eth_call',[{from:owner,to:token,data:M.approve+w(d.address)+w(amount)},'latest']);
+  if(out==='0x'||(/^0x[0-9a-f]{64}$/i.test(out)&&BigInt(out)===1n))return true;
+  if(/^0x[0-9a-f]{64}$/i.test(out)&&BigInt(out)===0n)return false;
+  throw Error('代币授权预检返回异常，未发送授权。');
+ }catch(e){
+  if(/revert|non-zero to non-zero/i.test(String(e?.message??'')+' '+String(e?.data?.message??'')))return false;
+  throw e;
+ }
+}
 $('approve').onclick=act(async()=>{
- const o=await form(await verify());
- const current=BigInt(await call(o.tokenIn,M.allowance+w(user)+w(d.address)));
- const target=BigInt(o.sellAmount);
- if(current>=target){message('现有授权足够，不必重复授权。');return}
- if(current>0n&&!await send(o.tokenIn,M.approve+w(d.address)+w(0),'清零旧授权'))return;
- await verify();await send(o.tokenIn,M.approve+w(d.address)+w(target),'本单授权');
+ const owner=user,[token]=pair(),epoch=await verify();
+ if(epoch%2n!==1n||owner!==user)throw Error('钱包或交易权限已变化。');
+ const allowance=async()=>BigInt(await call(token.address,M.allowance+w(owner)+w(d.address)));
+ const guard=async()=>{if((await verify())%2n!==1n||owner!==user)throw Error('钱包或交易权限已变化，已停止。');};
+ const existing=await allowance();
+ if(existing>=LARGE_APPROVAL){message(token.symbol+' 已有足够的长期授权，不必重复授权。');return;}
+ if(!confirm('给私人限价合约最大额度授权：'+token.symbol+'。\n合约：'+d.address+'\n此后可复用这份授权，直到你撤销。授权不会替你挂单。继续？'))return;
+ if(!await canApprove(owner,token.address,MAX_APPROVAL)){
+  if(existing===0n||!await canApprove(owner,token.address,0n))throw Error('代币不接受本次最大授权，未发交易。');
+  if(!confirm(token.symbol+' 无法直接提高原授权。要先清零旧额度，再确认一次最大授权吗？'))return;
+  await guard();
+  if(await allowance()!==existing)throw Error('原授权已变化，请重新检查。');
+  if(!await send(token.address,M.approve+w(d.address)+w(0),'清零旧授权'))return;
+  await guard();
+  if(await allowance()!==0n||!await canApprove(owner,token.address,MAX_APPROVAL))throw Error('清零后无法验证最大授权，请先检查钱包。');
+ }
+ await guard();
+ if(await send(token.address,M.approve+w(d.address)+w(MAX_APPROVAL),token.symbol+' 最大授权')){
+  await guard();const actual=await allowance();
+  message(actual===MAX_APPROVAL?token.symbol+' 最大授权已生效，后续可复用。':token.symbol+' 已授权，但钱包没有设置到最大额度。请在钱包核对实际额度。');
+ }
 });
 $('order').onsubmit=act(async()=>{
  const o=await form(await verify()),[a,b]=pair();
