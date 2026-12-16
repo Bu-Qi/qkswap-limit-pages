@@ -59,11 +59,11 @@ input,select,textarea{width:100%;min-width:0;border-radius:11px;border:1px solid
 <label class="field"><span id="partLabel">最小拆单量</span><input id="part" inputmode="decimal" placeholder="留空不拆单"></label>
 <label class="field"><span>有效小时数</span><input id="hours" type="number" min="1" max="720" value="24" required></label>
 <label id="extraBox" class="field wide-small"><span>允许额外扣款上限（LUC）</span><input id="extra" inputmode="decimal" value="0"></label>
-</div></div></details><section class="ticket-preview" aria-labelledby="reviewTitle"><header><strong id="reviewTitle">下单核对</strong><span class="pair-tag" id="previewPair">WQKI → USDT</span></header><dl class="ticket-numbers" id="previewNumbers" hidden><div><dt>整单最多扣款</dt><dd id="previewDebit"></dd></div><div><dt>限价最低净收*</dt><dd id="previewNet"></dd></div></dl><p id="review" class="note">填写数量和限价后显示。这里不是实时行情。</p></section><div class="form-hint"><span aria-hidden="true">ⓘ</span><p class="note">钱包余额不扣除其他挂单。仍有池费、代币税和网络 Gas；订单价格、金额和钱包地址公开上链。</p></div>
+</div></div></details><section class="ticket-preview" aria-labelledby="reviewTitle"><header><strong id="reviewTitle">下单核对</strong><span class="pair-tag" id="previewPair">WQKI → USDT</span></header><dl class="ticket-numbers" id="previewNumbers" hidden><div><dt>整单最多扣款</dt><dd id="previewDebit"></dd></div><div><dt>限价最低净收*</dt><dd id="previewNet"></dd></div></dl><p id="review" class="note">填写数量和限价后显示。这里不是实时行情。</p></section><div class="form-hint"><span aria-hidden="true">ⓘ</span><p class="note">授权和挂单请求 400 Gwei，请核对钱包。余额未扣除其他挂单，池费和代币税另计。订单信息公开上链。</p></div>
 <div class="actions form-actions"><button type="button" class="btn secondary" id="approve" disabled>最大额度授权</button><button class="btn primary" id="place" disabled>确认并链上挂单</button></div><p class="note auth-sub" id="approvalHint">首次交易可给当前卖出币最大授权，之后同币种挂单可复用。</p></form>
 </section>
 </div>
 </main>
 <footer class="foot"><span>仅比较指定交易路径，不保证成交。签名前请核对币种、数量、合约和 Gas。</span><a href="https://github.com/Bu-Qi/qkswap-limit-pages/tree/main/private">公开源码 ↗</a></footer>
-</div><script src="./app.js?v=orders-3" type="module"></script><script type="module" src="./rpc-status.js?v=1"></script><script type="module" src="./mobile-layout.js?v=1"></script><script type="module" src="./market.js?v=1"></script></body>
+</div><script src="./app.js?v=maker400-20261217" type="module"></script><script type="module" src="./rpc-status.js?v=1"></script><script type="module" src="./mobile-layout.js?v=1"></script><script type="module" src="./market.js?v=1"></script></body>
 </html>

@@ -78,12 +78,23 @@ async function form(epoch,q,owner){
  const salt=BigInt('0x'+Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join(''))||1n;
  return makeOrder({...q,maker:owner,epoch,deadline:now+hours*3600,salt});
 }
+// Only the maker's approvals (including approve(0)) and place requests use fixed legacy gas.
+const MAKER_PRICE=400n*10n**9n;
+function walletTx(from,to,data){
+ const fixed=(to.toLowerCase()===d.address.toLowerCase()&&data.startsWith(M.place))||
+   (tokens.some(t=>t.address.toLowerCase()===to.toLowerCase())&&data.startsWith(M.approve));
+ return {from,to,data,value:'0x0',...(fixed?{type:'0x0',gasPrice:'0x'+MAKER_PRICE.toString(16)}:{})};
+}
 async function send(to,data,label){
- const hash=await req('eth_sendTransaction',[{from:user,to,data,value:'0x0'}]);
+ const tx=walletTx(user,to,data);
+ const [network,accounts]=await Promise.all([req('eth_chainId'),req('eth_accounts')]);
+ if(!user||user!==tx.from||BigInt(network)!==chain||accounts[0]?.toLowerCase()!==tx.from.toLowerCase())throw Error('钱包或网络已切换，请重新核对。');
+ const hash=await req('eth_sendTransaction',[tx]);
  message(label+'已提交，等待链上确认：\n'+hash+'\n如未确认，请先在钱包查回执，不要重复发送。');
  for(let i=0;i<22;i++){
   const receipt=await req('eth_getTransactionReceipt',[hash]);
-  if(receipt){if(Number(receipt.status)!==1)throw Error(label+'链上失败：'+hash); message(label+'已确认：\n'+hash);return true;}
+  if(receipt){if(Number(receipt.status)!==1)throw Error(label+'链上失败：'+hash); const fee=tx.gasPrice&&receipt.effectiveGasPrice!=null?' · 实际 '+(Number(BigInt(receipt.effectiveGasPrice))/1e9)+' Gwei':'';
+   message(label+'已确认'+fee+'\n'+hash);return true;}
   await new Promise(r=>setTimeout(r,2500));
  }
  return false;
@@ -306,7 +317,7 @@ $('approve').onclick=act(async()=>{
  const guard=async()=>{if((await verify())%2n!==1n||owner!==user)throw Error('钱包或交易权限已变化，已停止。');};
  const existing=await allowance();
  if(existing>=LARGE_APPROVAL){message(token.symbol+' 已有足够的长期授权，不必重复授权。');return;}
- if(!confirm('给私人限价合约最大额度授权：'+token.symbol+'。\n合约：'+d.address+'\n此后可复用这份授权，直到你撤销。授权不会替你挂单。继续？'))return;
+ if(!confirm('给私人限价合约最大额度授权：'+token.symbol+'。\n合约：'+d.address+'\n此后可复用这份授权，直到你撤销。授权不会替你挂单。\n请求 Gas 价 400 Gwei，请核对钱包。继续？'))return;
  if(!await canApprove(owner,token.address,MAX_APPROVAL)){
   if(existing===0n||!await canApprove(owner,token.address,0n))throw Error('代币不接受本次最大授权，未发交易。');
   if(!confirm(token.symbol+' 无法直接提高原授权。要先清零旧额度，再确认一次最大授权吗？'))return;
@@ -327,7 +338,7 @@ $('order').onsubmit=act(async()=>{
  const o=await form(await verify(),q,owner);
  const [balance,limit]=await Promise.all([call(o.tokenIn,M.balanceOf+w(user)),call(o.tokenIn,M.allowance+w(user)+w(d.address))]);
  if(BigInt(balance)<BigInt(o.maxDebit)||BigInt(limit)<BigInt(o.sellAmount))throw Error('钱包余额或当前合约授权不足。');
- if(!confirm('卖出：最多扣 '+fmt(o.maxDebit,a.decimals)+' '+a.symbol+'\n整单最低净收（按最大扣款）：'+fmt(o.minReceive,b.decimals)+' '+b.symbol+'\n订单金额、地址和价格会在链上公开。继续？'))return;
+ if(!confirm('卖出：最多扣 '+fmt(o.maxDebit,a.decimals)+' '+a.symbol+'\n整单最低净收（按最大扣款）：'+fmt(o.minReceive,b.decimals)+' '+b.symbol+'\n订单金额、地址和价格会在链上公开。\n请求 Gas 价 400 Gwei，请核对钱包。继续？'))return;
  if(BigInt(o.epoch)!==await verify()||owner!==user)throw Error('钱包或交易权限已变化，已停止。');
  if(await send(d.address,M.place+ord(o),'挂单'))await refresh();
 });
