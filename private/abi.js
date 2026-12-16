@@ -1,0 +1,2 @@
+export const M={"fields":["maker","epoch","tokenIn","tokenOut","sellAmount","maxDebit","minReceive","minPart","deadline","salt"],"epoch":"0x8b810c36","sold":"0x4ccc5da0","cancelled":"0x2ac12622","place":"0x79aec3f7","cancel":"0xe1ce7a5f","setMembers":"0x96b411a5","allowance":"0xdd62ed3e","approve":"0x095ea7b3","balanceOf":"0x70a08231"};
+export const T={"placed":"0x2da43aa697d9579d3cdde76db06a8ac0a827798a49003b23707d0c613c6d09d1"};

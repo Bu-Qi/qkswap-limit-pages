@@ -1,0 +1,32 @@
+{
+  "chainId": 20181205,
+  "address": "0x50C8168CdD3180A98bc6aaC11820a9F565541F5b",
+  "admin": "0xbfA8E656755CF1632A1DeBb440db1157A27A1E36",
+  "executor": "0x823c46f89e825e1842289b8088E64f99A35ffA3b",
+  "factory": "0x4cB5B19e8316743519072170886355B0e2C717cF",
+  "tokens": [
+    {
+      "symbol": "USDT",
+      "decimals": 6,
+      "address": "0xDF0e293CC3c7bA051763FF6b026DA0853D446E38"
+    },
+    {
+      "symbol": "WQKI",
+      "decimals": 18,
+      "address": "0x835F6dF988B6f51c9477D49e96aDBbc644ba97a2"
+    },
+    {
+      "symbol": "CCT",
+      "decimals": 8,
+      "address": "0xE8377eCb0F32f0C16025d5cF360D6C9e2EA66Adf"
+    },
+    {
+      "symbol": "LUC",
+      "decimals": 3,
+      "address": "0x5c8426a122Bf473a068e6D9Dd5d2D624CbF958f9"
+    }
+  ],
+  "block": 38384824,
+  "tx": "0x47dd4881539bf0c1402fd7d76467754f291ab3cf0277dd86daf99b6fdbfa7677",
+  "runtimeSha256": "23e677296318973ee8e4ffabb0b43803b2e2f9567705279368c1d84cae1e3939"
+}

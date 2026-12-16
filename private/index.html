@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QKSwap · 私人限价</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#101515;color:#edf5ef}body{margin:0}main{max-width:710px;margin:auto;padding:30px 16px 60px}section{background:#192120;border:1px solid #30423e;border-radius:18px;padding:20px;margin:18px 0}h1{margin:.25em 0}h2{font-size:1.15em;margin:0 0 14px}p{line-height:1.55}label{display:grid;gap:6px;margin-bottom:10px}input,select,button,textarea{font:inherit;border-radius:8px;padding:9px;background:#111918;border:1px solid #415652;color:inherit;min-width:0}button{cursor:pointer;background:#1e513f}button:disabled{opacity:.48;cursor:default}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.note,small{color:#b2c7bf}.actions{display:flex;gap:8px;flex-wrap:wrap}li{margin:12px 0;overflow-wrap:anywhere}a{color:#99e6bf}#status{white-space:pre-line;overflow-wrap:anywhere}@media(max-width:430px){main{padding:20px 10px}.grid{grid-template-columns:1fr}section{padding:14px}}
+</style></head><body><main>
+<header><small>QKI · 白名单交易</small><h1>私人限价</h1><p class="note">零平台服务费。仍有交易池费用、代币税和网络 Gas。订单价格、金额与钱包地址在链上公开。</p><div class="actions"><button id="connect">连接钱包</button><a id="explorer" hidden>查看私人合约</a></div><p id="status" role="status">尚未连接钱包。</p></header>
+<section><h2>新挂单</h2><form id="order"><div class="grid">
+<label>交易币<select id="asset"><option>LUC</option><option>WQKI</option><option>CCT</option></select></label>
+<label>方向<select id="side"><option value="sell">卖出交易币，收 USDT</option><option value="buy">花 USDT，买入交易币</option></select></label>
+<label><span id="amountLabel">名义卖出量</span><input id="amount" inputmode="decimal" required></label>
+<label><span id="priceLabel">最低卖价（USDT / LUC）</span><input id="limit" inputmode="decimal" required></label>
+<label><span id="partLabel">最小拆单量</span><input id="part" inputmode="decimal" placeholder="留空表示不可拆"></label>
+<label>有效小时数<input id="hours" type="number" min="1" max="720" value="24" required></label>
+<label id="extraBox">允许额外扣款上限（LUC）<input id="extra" inputmode="decimal" value="0"></label>
+</div><p id="review" class="note"></p><div class="actions"><button type="button" id="approve" disabled>按本单数量授权</button><button id="place" disabled>确认并链上挂单</button></div></form></section>
+<section><h2>我的挂单</h2><button id="refresh" disabled>查询链上订单</button><p class="note">查询仅显示当前连接钱包的私人版订单；撤单需钱包确认。</p><ol id="orders"></ol></section>
+<section id="admin" hidden><h2>交易名单</h2><label>地址（每行一个，最多 32 个）<textarea id="members" rows="3"></textarea></label><div class="actions"><button id="add">加入名单</button><button id="remove">移除名单</button></div><p class="note">移除会阻止未完成订单继续成交，不会撤销代币授权。</p></section>
+<footer><p class="note">机器人只在指定交易路径比较净到账，不能保证成交。请核对钱包确认页的币种、数量、合约和 Gas。</p></footer>
+<script src="./app.js" type="module"></script></main></body></html>
