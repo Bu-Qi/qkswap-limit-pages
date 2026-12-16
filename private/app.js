@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id), chain=20181205n, expected='0x'+chain.to
 const answer=await fetch('./deployment.json',{cache:'no-store'});
 if(!answer.ok)throw Error('缺少已核验部署清单');
 const d=await answer.json(), wallet=window.ethereum;
-let user='',allowed=false,busy=false;
+let user='',allowed=false,busy=false,accessRevision=0,accessBusy=false;
 const tokens=d.tokens;
 const MAX_APPROVAL=(1n<<256n)-1n, LARGE_APPROVAL=(1n<<128n)-1n;
 const w=x=>typeof x==='string'&&/^0x[0-9a-f]{40}$/i.test(x)?x.slice(2).toLowerCase().padStart(64,'0'):BigInt(x).toString(16).padStart(64,'0');
@@ -14,17 +14,17 @@ const ord=o=>M.fields.map(k=>w(o[k])).join('');
 const message=t=>{$('status').textContent=t};
 function active(){if(!wallet||!user)throw Error('请先连接 QKI 钱包');}
 const req=(method,params=[])=>wallet.request({method,params});
-const call=(to,data)=>req('eth_call',[{to,data},'latest']);
+const call=(to,data,tag='latest')=>req('eth_call',[{to,data},tag]);
 const connectLink=$('explorer');
 if(/^0x[\da-f]{40}$/i.test(d.address)){connectLink.href='https://scan.qki.dev/address/'+d.address;connectLink.hidden=false}
-async function verify(){
+async function verify(tag='latest'){
  active();
  if(BigInt(await req('eth_chainId'))!==chain)throw Error('请在钱包切换到 QKI 主网（20181205）');
  if((await req('eth_accounts'))[0]?.toLowerCase()!==user.toLowerCase())throw Error('钱包已切换，请重新连接');
- const code=await req('eth_getCode',[d.address,'latest']);
+ const code=await req('eth_getCode',[d.address,tag]);
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code.toLowerCase()))),i=>i.toString(16).padStart(2,'0')).join('');
  if(hash!==d.runtimeSha256)throw Error('链上合约与部署清单不一致');
- return BigInt(await call(d.address,M.epoch+w(user)));
+ return BigInt(await call(d.address,M.epoch+w(user),tag));
 }
 const sym=()=>tokens.find(t=>t.symbol===$('asset').value);
 function pair(){
@@ -122,14 +122,52 @@ async function refresh(){
  if(!pending.length){const empty=document.createElement('li');empty.textContent='没有私人版链上挂单。';rows.append(empty);}
 }
 function wHash(x){if(!/^0x[\da-f]{64}$/i.test(x))throw Error('订单编号异常');return x.slice(2);}
+function accessText(copy){$('accessState').textContent=copy;}
+async function checkAccess({recover=false,manual=false}={}){
+ if(!wallet||accessBusy||(!recover&&!user))return;
+ const revision=accessRevision;
+ accessBusy=true;$('accessCheck').disabled=true;
+ if(manual)accessText('正在核对钱包和名单…');
+ let deadline;
+ try{
+  const result=await Promise.race([(async()=>{
+   const [accounts,network]=await Promise.all([req('eth_accounts'),req('eth_chainId')]);
+   const selected=accounts[0];
+   if(revision!==accessRevision)return;
+   if(!selected)return {selected:''};
+   if(selected.toLowerCase()!==user.toLowerCase()){
+    user=selected;allowed=false;$('orders').replaceChildren();
+   }
+   if(BigInt(network)!==chain)return {selected,issue:'当前不是 QKI 主网，无法核对名单。'};
+   const b=await req('eth_getBlockByNumber',['latest',false]);
+   if(!/^0x[0-9a-f]+$/i.test(b?.number??'')||!/^0x[0-9a-f]+$/i.test(b?.timestamp??'')||
+      Math.abs(Date.now()/1000-Number(BigInt(b.timestamp)))>120)
+     return {selected,issue:'钱包节点区块偏旧或不可用，暂未确认名单。'};
+   if(revision!==accessRevision)return;
+   const epoch=await verify(b.number);
+   return {selected,epoch,block:BigInt(b.number)};
+  })(),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('名单读取超时')),7000);})]);
+  if(revision!==accessRevision||!result)return;
+  const {selected,issue,epoch,block}=result;
+  const permit=!issue&&typeof epoch==='bigint'&&epoch%2n===1n;
+  user=selected;allowed=permit;
+  $('admin').hidden=!selected||!!issue||selected.toLowerCase()!==d.admin.toLowerCase();
+  if(!selected){accessText('尚未连接钱包。');return;}
+  const short=selected.slice(0,8)+'…'+selected.slice(-4);
+  accessText(short+' · '+(issue??((allowed?'在交易名单内':'当前钱包节点未查到名单权限')+' · 区块 '+block.toLocaleString('en-US'))));
+  $('accessState').title=selected;
+ }catch(e){
+  if(revision===accessRevision){accessRevision++;allowed=false;$('admin').hidden=true;accessText('暂未确认名单：'+String(e?.message??e).slice(0,140));}
+ }finally{clearTimeout(deadline);accessBusy=false;$('accessCheck').disabled=false;render();}
+}
 $('connect').onclick=act(async()=>{
  if(!wallet)throw Error('请用带 QKI 钱包的浏览器打开。');
- user=(await req('eth_requestAccounts'))[0]||''; allowed=false;
+ user=(await req('eth_requestAccounts'))[0]||''; allowed=false;accessRevision++;
  if(BigInt(await req('eth_chainId'))!==chain)await req('wallet_switchEthereumChain',[{chainId:expected}]);
- const epoch=await verify();allowed=epoch%2n===1n;
- $('admin').hidden=user.toLowerCase()!==d.admin.toLowerCase();
- message(user+' · '+(allowed?'在交易名单内':'不在交易名单内'));
+ await checkAccess({recover:true,manual:true});
+ if(user)message('已连接钱包：'+user);
 });
+$('accessCheck').onclick=()=>{void checkAccess({recover:true,manual:true});};
 async function canApprove(owner,token,amount){
  try{
   const out=await req('eth_call',[{from:owner,to:token,data:M.approve+w(d.address)+w(amount)},'latest']);
@@ -179,10 +217,14 @@ for(const [id,enabled] of [['add',true],['remove',false]])$(id).onclick=act(asyn
  const a=$('members').value.trim().split(/[\s,，;；]+/).filter(Boolean).map(x=>x.toLowerCase());
  if(!a.length||a.length>32||new Set(a).size!==a.length||a.some(x=>!/^0x[\da-f]{40}$/.test(x)||BigInt(x)===0n||x===d.executor.toLowerCase()))throw Error('检查地址，单批最多 32 个，不允许重复、零地址或执行钱包');
  if(!confirm((enabled?'加入：':'移除：')+'\n'+a.join('\n')))return;
- await send(d.address,M.setMembers+w(64)+w(enabled?1:0)+w(a.length)+a.map(w).join(''),enabled?'加入名单':'移除名单');
+ if(await send(d.address,M.setMembers+w(64)+w(enabled?1:0)+w(a.length)+a.map(w).join(''),enabled?'加入名单':'移除名单'))await checkAccess({recover:true});
 });
 for(const id of ['asset','side'])$(id).onchange=shape;
 for(const [id,value] of [['sellSide','sell'],['buySide','buy']])$(id).onclick=()=>{ $('side').value=value;shape(); };
 $('order').addEventListener('input',preview);
-for(const event of ['accountsChanged','chainChanged'])wallet?.on?.(event,()=>{user='';allowed=false;$('admin').hidden=true;$('orders').replaceChildren();message('账户或网络已变化，请重新连接。');render();});
+for(const event of ['accountsChanged','chainChanged'])wallet?.on?.(event,()=>{accessRevision++;user='';allowed=false;$('admin').hidden=true;$('orders').replaceChildren();accessText('账户或网络已变化，正在核对…');render();setTimeout(()=>void checkAccess({recover:true}),150);});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy)void checkAccess({recover:true});});
+window.addEventListener('focus',()=>{if(!busy)void checkAccess({recover:true});});
+if(wallet)setInterval(()=>{if(!document.hidden&&!busy&&user)void checkAccess();},20000);
+else $('accessCheck').disabled=true;
 shape();render();
