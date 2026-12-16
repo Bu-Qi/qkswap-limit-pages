@@ -4,7 +4,8 @@ const $=id=>document.getElementById(id), chain=20181205n, expected='0x'+chain.to
 const answer=await fetch('./deployment.json',{cache:'no-store'});
 if(!answer.ok)throw Error('缺少已核验部署清单');
 const d=await answer.json(), wallet=window.ethereum;
-let user='',allowed=false,busy=false,accessRevision=0,accessBusy=false;
+let user='',allowed=false,busy=false,accessRevision=0,checkingRevision=-1,balanceRevision=0;
+let balanceBlock=null,scheduledAccess;
 let view='open',orderOwner='',orderRows=[],fillOwner='';
 const FILLED='0x2030e7b92650c9b8db30b0635404f5cdc8e2ef20bedc4d667e52cae22bbb4611';
 const tokens=d.tokens;
@@ -66,7 +67,7 @@ function shape(){
  $('partLabel').textContent='最小拆单（'+a.symbol+'）';
  $('extraBox').hidden=a.symbol!=='LUC';
  $('extraBox').style.display=a.symbol==='LUC'?'grid':'none';
- preview();
+ preview();void showBalances(true);
 }
 async function form(epoch,q,owner){
  if(epoch%2n!==1n||owner!==user)throw Error('钱包或交易权限已变化。');
@@ -90,41 +91,94 @@ async function send(to,data,label){
 function act(fn){return async ev=>{
  ev?.preventDefault();if(busy)return;busy=true;render();
  try{await fn()}catch(e){message(e?.code===4001?'已取消钱包确认。':String(e?.message??e).slice(0,310))}
- finally{busy=false;render()}
+ finally{busy=false;render();if(wallet&&!user&&$('accessState').textContent.includes('正在核对'))void checkAccess({recover:true});}
 };}
 function render(){
  for(const name of ['approve','place'])$(name).disabled=busy||!allowed;
  $('refresh').disabled=busy||!user;
  for(const n of ['add','remove'])$(n).disabled=busy;
 }
+const shortId=x=>x.slice(0,8)+'…'+x.slice(-6);
+function timeCN(seconds){
+ const t=Number(seconds);
+ if(!Number.isFinite(t)||t<=0||t>8640000000000)return '—';
+ return new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t*1000));
+}
+function pricedLimit(o,a,b){
+ const buy=a.symbol==='USDT',debit=BigInt(o.maxDebit),minimum=BigInt(o.minReceive);
+ if(debit<=0n||minimum<=0n)return '—';
+ const upper=buy?debit*10n**BigInt(b.decimals):minimum*10n**BigInt(a.decimals);
+ const lower=buy?minimum*10n**BigInt(a.decimals):debit*10n**BigInt(b.decimals);
+ const value=upper*10n**12n/lower;
+ if(value===0n)return '<0.000000000001';
+ return (upper*10n**12n%lower?'≈ ':'')+fmt(value,12);
+}
+function element(tag,classes,text){
+ const n=document.createElement(tag);if(classes)n.className=classes;if(text!=null)n.textContent=text;return n;
+}
+function orderCard({o,id,a,b,l,state,sold,left,reopen,onCancel}){
+ const buy=a.symbol==='USDT',asset=buy?b:a,active=state==='待成交'||state==='部分成交';
+ const sell=BigInt(o.sellAmount),pct=Number(sold*1000n/sell)/10;
+ const amount=n=>fmt(n,a.decimals)+' '+a.symbol;
+ const row=element('li','order-card');row.dataset.orderState=active?'open':'history';row.dataset.orderKey=id;
+ const top=element('header','order-card-head'),title=element('div','order-card-title');
+ const direction=element('span','order-direction '+(buy?'buy':'sell'),buy?'买入':'卖出');
+ title.append(direction,element('strong','',asset.symbol+' / USDT'));top.append(title,element('span','order-state '+(active?'order-live':''),state));
+ const facts=element('dl','order-facts');
+ function fact(parent,k,v){const item=element('div');item.append(element('dt','',k),element('dd','',v));parent.append(item);}
+ fact(facts,buy?'最高买价':'最低卖价',pricedLimit(o,a,b)+' USDT');
+ fact(facts,'挂单量',amount(sell));fact(facts,'已成交',amount(sold));fact(facts,active?'剩余':'未成交',amount(left));
+ const prog=element('div','order-progress'),bar=element('progress');bar.max=100;bar.value=pct;bar.setAttribute('aria-label','名义挂单量成交进度');
+ prog.append(bar,element('span','',pct.toFixed(pct%1?1:0)+'%'));
+ const details=element('details','order-detail'),body=element('dl','order-detail-grid');
+ details.open=reopen;details.append(element('summary','','订单详情 · '+shortId(id)),body);
+ fact(body,'有效期至（北京时间）',timeCN(o.deadline));fact(body,'最小拆单',BigInt(o.minPart)===sell?'整单成交':amount(BigInt(o.minPart)));
+ fact(body,'整单最多扣款',amount(BigInt(o.maxDebit)));
+ fact(body,'整单限价净收参考',fmt(BigInt(o.minReceive),b.decimals)+' '+b.symbol);
+ const fullId=element('code','order-digest',id);details.append(fullId);
+ if(/^0x[0-9a-f]{64}$/i.test(l.transactionHash??'')){
+  const link=element('a','order-chain-link','查看挂单交易 ↗');link.href='https://scan.qki.dev/tx/'+l.transactionHash;details.append(link);
+ }
+ const foot=element('footer','order-card-foot');foot.append(details);
+ if(active){const btn=element('button','btn warning','撤单');btn.type='button';btn.onclick=onCancel;foot.append(btn);}
+ row.append(top,facts,prog,foot);return row;
+}
 async function refresh(){
- await verify();
- const rows=$('orders'),pending=[],nextOrders=[],lookupOwner=user;
- const n=Number(await req('eth_blockNumber')), maker='0x'+w(user);
+ const lookupOwner=user;
+ const head=await req('eth_getBlockByNumber',['latest',false]);
+ if(!/^0x[0-9a-f]+$/i.test(head?.number??'')||!/^0x[0-9a-f]+$/i.test(head?.timestamp??'')||Math.abs(Date.now()/1000-Number(BigInt(head.timestamp)))>120)throw Error('钱包节点暂不能确认最新订单。');
+ const g=await verify(head.number);
+ const rows=$('orders'),pending=[],nextOrders=[],frag=document.createDocumentFragment(),seen=new Set();
+ const opened=new Set([...rows.querySelectorAll('details[open]')].map(x=>x.closest('li')?.dataset.orderKey));
+ const n=Number(BigInt(head.number)),maker='0x'+w(lookupOwner);
  for(let from=d.block;from<=n;from+=500){
   const logs=await req('eth_getLogs',[{address:d.address,fromBlock:'0x'+from.toString(16),toBlock:'0x'+Math.min(from+499,n).toString(16),topics:[T.placed,null,maker]}]);
   pending.push(...logs.filter(l=>!l.removed));
  }
- rows.replaceChildren();
- for(const l of pending.reverse()){
+ pending.sort((a,b)=>Number(b.blockNumber)-Number(a.blockNumber)||Number(b.logIndex)-Number(a.logIndex));
+ for(const l of pending){
+  const id=l.topics?.[1];
+  if(seen.has(id))continue;
   const v=words(l.data);
-  if(v.length!==M.fields.length)throw Error('订单数据异常');
+  if(l.address?.toLowerCase()!==d.address.toLowerCase()||l.topics?.[0]!==T.placed||l.topics[2]?.toLowerCase()!==maker||!/^0x[0-9a-f]{64}$/i.test(id??'')||v.length!==M.fields.length)throw Error('订单数据异常');
   const signed=M.fields.map((k,i)=>k==='maker'||k==='tokenIn'||k==='tokenOut'?addr(v[i]):String(int(v[i])));
-  const o=Object.fromEntries(M.fields.map((f,i)=>[f,signed[i]])), id=l.topics[1];
-  const [s,c,g]=await Promise.all([call(d.address,M.sold+wHash(id)),call(d.address,M.cancelled+wHash(id)),call(d.address,M.epoch+w(user))]);
+  const o=Object.fromEntries(M.fields.map((f,i)=>[f,signed[i]]));
+  if(o.maker!==lookupOwner.toLowerCase())throw Error('订单钱包不符');
+  const [s,c]=await Promise.all([call(d.address,M.sold+wHash(id),head.number),call(d.address,M.cancelled+wHash(id),head.number)]);
   const a=tokens.find(t=>t.address.toLowerCase()===o.tokenIn),b=tokens.find(t=>t.address.toLowerCase()===o.tokenOut);
-  const left=BigInt(o.sellAmount)-BigInt(s),state=BigInt(c)?'已撤单':!left?'已成交':BigInt(g)!==BigInt(o.epoch)?'名单失效':Number(o.deadline)<Date.now()/1000?'已到期':'待成交';
+  const sold=BigInt(s),total=BigInt(o.sellAmount);
+  if(!a||!b||total<=0n||sold>total)throw Error('订单数量或交易币异常');
+  const left=total-sold,state=BigInt(c)?'已撤单':!left?'已成交':g!==BigInt(o.epoch)?'名单失效':
+   BigInt(o.deadline)<=BigInt(head.timestamp)?'已到期':sold?'部分成交':'待成交';
   if(lookupOwner!==user)throw Error('钱包已切换，请重新刷新订单。');
-  nextOrders.push({id,a,b});
-  const row=document.createElement('li');row.dataset.orderState=state==='待成交'?'open':'history';row.textContent=a.symbol+' → '+b.symbol+' · 剩余 '+fmt(left,a.decimals)+' '+a.symbol+' · '+state+' ';
-  if(state==='待成交'){
-   const btn=document.createElement('button');btn.textContent='撤单';
-   btn.onclick=act(async()=>{await verify();if(await send(d.address,M.cancel+ord(o),'撤单'))await refresh()});row.append(btn);
-  }
-  rows.append(row);
+  nextOrders.push({id,a,b});seen.add(id);
+  frag.append(orderCard({o,id,a,b,l,state,sold,left,reopen:opened.has(id),onCancel:act(async()=>{
+   await verify();if(lookupOwner!==user)throw Error('钱包已切换，请重新刷新订单。');
+   if(await send(d.address,M.cancel+ord(o),'撤单'))await refresh();
+  })}));
  }
  if(lookupOwner!==user)throw Error('钱包已切换，请重新刷新订单。');
- orderOwner=lookupOwner;orderRows=nextOrders;fillOwner='';$('fillRows').replaceChildren();showOrders();
+ rows.replaceChildren(frag);orderOwner=lookupOwner;orderRows=nextOrders;fillOwner='';$('fillRows').replaceChildren();showOrders();
  if(view==='fills')await loadFills();
 }
 function showOrders(){
@@ -172,51 +226,68 @@ async function loadFills(){
 }
 function wHash(x){if(!/^0x[\da-f]{64}$/i.test(x))throw Error('订单编号异常');return x.slice(2);}
 function accessText(copy){$('accessState').textContent=copy;}
-async function checkAccess({recover=false,manual=false}={}){
- if(!wallet||accessBusy||(!recover&&!user))return;
- const revision=accessRevision;
- accessBusy=true;$('accessCheck').disabled=true;
+function blankBalances(label='—'){
+ balanceRevision++;$('debitBalance').textContent=label;$('creditBalance').textContent=label;
+}
+async function showBalances(reset=false){
+ const owner=user,tag=balanceBlock,[a,b]=pair(),rev=++balanceRevision;
+ if(reset){$('debitBalance').textContent='—';$('creditBalance').textContent='—';}
+ if(!owner||!tag)return;
+ const matches=()=>rev===balanceRevision&&owner===user&&tag===balanceBlock;
+ try{
+  const values=await Promise.all([a,b].map(t=>call(t.address,M.balanceOf+w(owner),tag)));
+  if(matches()){
+   $('debitBalance').textContent=fmt(BigInt(values[0]),a.decimals)+' '+a.symbol;
+   $('creditBalance').textContent=fmt(BigInt(values[1]),b.decimals)+' '+b.symbol;
+  }
+ }catch{if(matches()){ $('debitBalance').textContent='暂不可读';$('creditBalance').textContent='暂不可读';}}
+}
+async function checkAccess({recover=false,manual=false,restart=false}={}){
+ if(!wallet||(!recover&&!user))return;
+ if(checkingRevision===accessRevision&&!restart)return;
+ const revision=++accessRevision,existing=user;
+ checkingRevision=revision;$('accessCheck').disabled=true;
  if(manual)accessText('正在核对钱包和名单…');
  let deadline;
  try{
   const result=await Promise.race([(async()=>{
-   const [accounts,network]=await Promise.all([req('eth_accounts'),req('eth_chainId')]);
+   const [accounts,network,b]=await Promise.all([
+    req('eth_accounts'),req('eth_chainId'),req('eth_getBlockByNumber',['latest',false]).catch(()=>null)
+   ]);
    const selected=accounts[0];
    if(revision!==accessRevision)return;
    if(!selected)return {selected:''};
-   if(selected.toLowerCase()!==user.toLowerCase()){
-    user=selected;allowed=false;clearOrderPanels();
-   }
    if(BigInt(network)!==chain)return {selected,issue:'当前不是 QKI 主网，无法核对名单。'};
-   const b=await req('eth_getBlockByNumber',['latest',false]);
    if(!/^0x[0-9a-f]+$/i.test(b?.number??'')||!/^0x[0-9a-f]+$/i.test(b?.timestamp??'')||
       Math.abs(Date.now()/1000-Number(BigInt(b.timestamp)))>120)
      return {selected,issue:'钱包节点区块偏旧或不可用，暂未确认名单。'};
-   if(revision!==accessRevision)return;
-   const epoch=await verify(b.number);
-   return {selected,epoch,block:BigInt(b.number)};
-  })(),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('名单读取超时')),7000);})]);
+   const [code,raw]=await Promise.all([req('eth_getCode',[d.address,b.number]),call(d.address,M.epoch+w(selected),b.number)]);
+   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code.toLowerCase()))),i=>i.toString(16).padStart(2,'0')).join('');
+   if(hash!==d.runtimeSha256)throw Error('链上合约与部署清单不一致');
+   return {selected,epoch:BigInt(raw),block:BigInt(b.number),tag:b.number};
+  })(),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('钱包 RPC 响应超时，可点「检查名单」重试')),6200);})]);
   if(revision!==accessRevision||!result)return;
-  const {selected,issue,epoch,block}=result;
-  const permit=!issue&&typeof epoch==='bigint'&&epoch%2n===1n;
-  user=selected;allowed=permit;
+  const {selected,issue,epoch,block,tag}=result;
+  user=selected;allowed=!issue&&typeof epoch==='bigint'&&epoch%2n===1n;
+  if(selected.toLowerCase()!==existing.toLowerCase())clearOrderPanels();
   $('admin').hidden=!selected||!!issue||selected.toLowerCase()!==d.admin.toLowerCase();
-  if(!selected){accessText('尚未连接钱包。');return;}
-  const short=selected.slice(0,8)+'…'+selected.slice(-4);
-  accessText(short+' · '+(issue??((allowed?'在交易名单内':'当前钱包节点未查到名单权限')+' · 区块 '+block.toLocaleString('en-US'))));
+  balanceBlock=tag??null;
+  if(!selected){accessText('尚未连接钱包。');blankBalances();return;}
+  accessText(selected.slice(0,8)+'…'+selected.slice(-4)+' · '+(issue??((allowed?'在交易名单内':'当前钱包节点未查到名单权限')+' · 区块 '+block.toLocaleString('en-US'))));
   $('accessState').title=selected;
+  if(issue)blankBalances();else void showBalances(selected!==existing);
  }catch(e){
-  if(revision===accessRevision){accessRevision++;allowed=false;$('admin').hidden=true;accessText('暂未确认名单：'+String(e?.message??e).slice(0,140));}
- }finally{clearTimeout(deadline);accessBusy=false;$('accessCheck').disabled=false;render();}
+  if(revision===accessRevision){allowed=false;balanceBlock=null;blankBalances();$('admin').hidden=true;accessText('暂未确认名单：'+String(e?.message??e).slice(0,140));}
+ }finally{clearTimeout(deadline);if(revision===accessRevision){checkingRevision=-1;$('accessCheck').disabled=false;render();}}
 }
 $('connect').onclick=act(async()=>{
  if(!wallet)throw Error('请用带 QKI 钱包的浏览器打开。');
- user=(await req('eth_requestAccounts'))[0]||''; allowed=false;accessRevision++;
+ user=(await req('eth_requestAccounts'))[0]||'';allowed=false;
  if(BigInt(await req('eth_chainId'))!==chain)await req('wallet_switchEthereumChain',[{chainId:expected}]);
- await checkAccess({recover:true,manual:true});
+ await checkAccess({recover:true,manual:true,restart:true});
  if(user)message('已连接钱包：'+user);
 });
-$('accessCheck').onclick=()=>{void checkAccess({recover:true,manual:true});};
+$('accessCheck').onclick=()=>{void checkAccess({recover:true,manual:true,restart:true});};
 async function canApprove(owner,token,amount){
  try{
   const out=await req('eth_call',[{from:owner,to:token,data:M.approve+w(d.address)+w(amount)},'latest']);
@@ -272,7 +343,7 @@ for(const [id,enabled] of [['add',true],['remove',false]])$(id).onclick=act(asyn
 for(const id of ['asset','side'])$(id).onchange=shape;
 for(const [id,value] of [['sellSide','sell'],['buySide','buy']])$(id).onclick=()=>{ $('side').value=value;shape(); };
 $('order').addEventListener('input',preview);
-for(const event of ['accountsChanged','chainChanged'])wallet?.on?.(event,()=>{accessRevision++;user='';allowed=false;$('admin').hidden=true;clearOrderPanels();accessText('账户或网络已变化，正在核对…');render();setTimeout(()=>void checkAccess({recover:true}),150);});
+for(const event of ['accountsChanged','chainChanged'])wallet?.on?.(event,()=>{accessRevision++;user='';allowed=false;balanceBlock=null;blankBalances();$('admin').hidden=true;clearOrderPanels();message('');accessText('账户或网络已变化，正在核对…');render();clearTimeout(scheduledAccess);scheduledAccess=setTimeout(()=>{if(!busy)void checkAccess({recover:true,restart:true});},60);});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy)void checkAccess({recover:true});});
 window.addEventListener('focus',()=>{if(!busy)void checkAccess({recover:true});});
 if(wallet)setInterval(()=>{if(!document.hidden&&!busy&&user)void checkAccess();},20000);

@@ -23,7 +23,7 @@ input,select,textarea{width:100%;min-width:0;border-radius:11px;border:1px solid
 @media(max-width:365px){.quick-nav .network{display:none}.advanced summary{flex-wrap:wrap}.advanced summary small{order:3;flex-basis:100%;text-align:left}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
 </style>
-<link rel="stylesheet" href="./terminal.css?v=2"></head>
+<link rel="stylesheet" href="./terminal.css?v=3"></head>
 <body><div class="frame">
 <header class="topbar">
 <a class="brand" href="./" aria-label="QKSwap 私人限价首页"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M18.8 13.6a7.35 7.35 0 1 0-5.16 5.18M14.8 14.8l5 5m0-5v5h-5" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>QKSwap<span style="font-weight:520;color:#576b5e"> / Private</span></span></a><nav class="quick-nav" aria-label="页面快捷入口"><span class="network">QKI 主网</span><a class="mobile-order-link" href="#newOrder">去下单</a><a href="#myOrders">我的挂单</a></nav>
@@ -52,18 +52,18 @@ input,select,textarea{width:100%;min-width:0;border-radius:11px;border:1px solid
 <div id="assetQuick" hidden><span id="assetTitle">交易币</span><div class="asset-picker" role="group" aria-labelledby="assetTitle"><button type="button" data-asset="LUC" aria-pressed="false">LUC</button><button type="button" data-asset="WQKI" aria-pressed="true">WQKI</button><button type="button" data-asset="CCT" aria-pressed="false">CCT</button></div></div></div>
 <div class="field"><span id="sideTitle">交易方向</span><div class="side-picker" role="group" aria-labelledby="sideTitle"><button id="sellSide" type="button" aria-pressed="true">卖出</button><button id="buySide" type="button" aria-pressed="false">买入</button></div><select id="side" hidden tabindex="-1" aria-hidden="true"><option value="sell">卖出</option><option value="buy">买入</option></select></div>
 </div><div class="grid limit-first">
-<label class="field"><span id="amountLabel">名义卖出量</span><input id="amount" inputmode="decimal" placeholder="0.00" required></label>
-<label class="field"><span id="priceLabel">最低卖价（USDT / LUC）</span><input id="limit" inputmode="decimal" placeholder="0.00" required></label>
+<label class="field"><span id="amountLabel">名义卖出量</span><input id="amount" inputmode="decimal" placeholder="0.00" required><small class="token-balance">卖出币钱包余额 <strong id="debitBalance">—</strong></small></label>
+<label class="field"><span id="priceLabel">最低卖价（USDT / LUC）</span><input id="limit" inputmode="decimal" placeholder="0.00" required><small class="token-balance">买入币钱包余额 <strong id="creditBalance">—</strong></small></label>
 </div><details class="advanced" id="advanced"><summary><strong>高级设置</strong><small id="advancedSummary">24 小时 · 整单</small></summary><div class="advanced-body">
 <div class="term-shortcuts" role="group" aria-label="常用有效期"><button type="button" class="term-chip" data-hours="1" aria-pressed="false">1 小时</button><button type="button" class="term-chip" data-hours="24" aria-pressed="true">24 小时</button><button type="button" class="term-chip" data-hours="168" aria-pressed="false">7 天</button></div><div class="grid">
 <label class="field"><span id="partLabel">最小拆单量</span><input id="part" inputmode="decimal" placeholder="留空不拆单"></label>
 <label class="field"><span>有效小时数</span><input id="hours" type="number" min="1" max="720" value="24" required></label>
 <label id="extraBox" class="field wide-small"><span>允许额外扣款上限（LUC）</span><input id="extra" inputmode="decimal" value="0"></label>
-</div></div></details><section class="ticket-preview" aria-labelledby="reviewTitle"><header><strong id="reviewTitle">下单核对</strong><span class="pair-tag" id="previewPair">WQKI → USDT</span></header><dl class="ticket-numbers" id="previewNumbers" hidden><div><dt>整单最多扣款</dt><dd id="previewDebit"></dd></div><div><dt>限价最低净收*</dt><dd id="previewNet"></dd></div></dl><p id="review" class="note">填写数量和限价后显示。这里不是实时行情。</p></section><div class="form-hint"><span aria-hidden="true">ⓘ</span><p class="note">仍有池费、代币税和网络 Gas；订单价格、金额和钱包地址公开上链。</p></div>
+</div></div></details><section class="ticket-preview" aria-labelledby="reviewTitle"><header><strong id="reviewTitle">下单核对</strong><span class="pair-tag" id="previewPair">WQKI → USDT</span></header><dl class="ticket-numbers" id="previewNumbers" hidden><div><dt>整单最多扣款</dt><dd id="previewDebit"></dd></div><div><dt>限价最低净收*</dt><dd id="previewNet"></dd></div></dl><p id="review" class="note">填写数量和限价后显示。这里不是实时行情。</p></section><div class="form-hint"><span aria-hidden="true">ⓘ</span><p class="note">钱包余额不扣除其他挂单。仍有池费、代币税和网络 Gas；订单价格、金额和钱包地址公开上链。</p></div>
 <div class="actions form-actions"><button type="button" class="btn secondary" id="approve" disabled>最大额度授权</button><button class="btn primary" id="place" disabled>确认并链上挂单</button></div><p class="note auth-sub" id="approvalHint">首次交易可给当前卖出币最大授权，之后同币种挂单可复用。</p></form>
 </section>
 </div>
 </main>
 <footer class="foot"><span>仅比较指定交易路径，不保证成交。签名前请核对币种、数量、合约和 Gas。</span><a href="https://github.com/Bu-Qi/qkswap-limit-pages/tree/main/private">公开源码 ↗</a></footer>
-</div><script src="./app.js?v=terminal-1" type="module"></script><script type="module" src="./rpc-status.js?v=1"></script><script type="module" src="./mobile-layout.js?v=1"></script><script type="module" src="./market.js?v=1"></script></body>
+</div><script src="./app.js?v=orders-3" type="module"></script><script type="module" src="./rpc-status.js?v=1"></script><script type="module" src="./mobile-layout.js?v=1"></script><script type="module" src="./market.js?v=1"></script></body>
 </html>
