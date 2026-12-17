@@ -10,11 +10,13 @@ const num=x=>{if(typeof x!=='string'||!/^0x[0-9a-f]+$/i.test(x))throw Error('区
 const words=(d,n)=>{if(!new RegExp('^0x[0-9a-f]{'+n*64+'}$','i').test(d))throw Error('池子返回格式异常');return d.slice(2).match(/.{64}/g).map(x=>BigInt('0x'+x));};
 const rpcAllow=new Set(['eth_chainId','eth_getBlockByNumber','eth_call','eth_getLogs']);
 let serial=0;
-export function marketRpc(host,fetcher=fetch){
+export function marketRpc(host,fetcher=fetch,signal){
  if(!nodes.includes(host))throw Error('未知节点');
  return async calls=>{
   const req=calls.map(([method,...params])=>{if(!rpcAllow.has(method))throw Error('仅支持行情读取');return {jsonrpc:'2.0',id:++serial,method,params};});
-  const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),9500);
+  if(signal?.aborted)throw Error('已切换行情');
+  const ac=new AbortController(),abort=()=>ac.abort(),timer=setTimeout(abort,9500);
+  signal?.addEventListener('abort',abort,{once:true});
   try{
    const r=await fetcher('https://'+host,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(req),credentials:'omit',redirect:'error',cache:'no-store',signal:ac.signal});
    if(!r.ok)throw Error('节点请求失败');
@@ -22,7 +24,7 @@ export function marketRpc(host,fetcher=fetch){
    if(!Array.isArray(out)||out.length!==req.length)throw Error('节点批量回包异常');
    const map=new Map(out.map(x=>[x.id,x]));
    return req.map(x=>{const v=map.get(x.id);if(v?.jsonrpc!=='2.0'||v.error||v.result==null)throw Error('节点未返回所需数据');return v.result;});
-  }finally{clearTimeout(timer);}
+  }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
  };
 }
 const block=n=>['eth_getBlockByNumber',n==='latest'?n:qty(n),false];
@@ -93,54 +95,95 @@ export function mountMarket(root,d){
  const $=id=>root.getElementById(id),get=t=>d.tokens.find(x=>x.symbol===t),host=$('marketSource');
  for(const n of nodes){const o=root.createElement('option');o.value=n;o.textContent=n;host.append(o);}
  try{const saved=localStorage.getItem('qki.private.chart-source');if(nodes.includes(saved))host.value=saved;}catch{}
- let step=300,line=true,revision=0,lastBars=[],loading=false;
- const plate=$('marketPlot'),view=()=>Math.round(plate.clientWidth||640);
- const status=t=>{$('marketMessage').textContent=t;};
- function paint(){
-  if(!lastBars.length){plate.replaceChildren();return;}
-  const width=Math.max(280,view()),height=width<490?236:282;
-  plate.innerHTML=plot(lastBars,width,height,step,line,null,true).html;
+ let step=300,line=true,request,quoteKey='',chartKey='',bars=[],drawing='';
+ const plate=$('marketPlot'),shell=$('plotShell'),price=$('marketPrice'),delta=$('marketDelta');
+ const fields=['Open','High','Low','Close'];
+ function status(text,state=''){
+  shell.dataset.state=state;
+  $('marketMessage').textContent=text;
  }
- function setButtons(){for(const b of root.querySelectorAll('[data-period]'))b.setAttribute('aria-pressed',String(Number(b.dataset.period)===step));
-  for(const b of root.querySelectorAll('[data-plot]'))b.setAttribute('aria-pressed',String((b.dataset.plot==='line')===line));}
+ function paint(){
+  if(!bars.length){
+   if(drawing)plate.replaceChildren();
+   drawing='';return;
+  }
+  const width=Math.max(260,plate.clientWidth),height=plate.clientHeight;
+  if(!height)return;
+  const next=plot(bars,width,height,step,line,null,true).html;
+  if(next!==drawing){plate.innerHTML=next;drawing=next;}
+ }
+ function showBars(next){
+  bars=next;
+  const end=bars.at(-1);
+  $('barTime').textContent='北京时间'+(end?' '+chinaTime(end.time):'');
+  $('barVolume').textContent=end?volumeText(end.volume):'—';
+  for(const field of fields)$('bar'+field).textContent=end?priceText(end[field.toLowerCase()]):'—';
+  if(bars.length>1){
+   const pct=(end.close/bars[0].open-1)*100;
+   delta.textContent=(pct>=0?'+':'')+pct.toFixed(2)+'%';
+   delta.dataset.down=String(pct<0);
+  }else delta.textContent='';
+  paint();
+ }
+ function setButtons(){
+  for(const b of root.querySelectorAll('[data-period]'))b.setAttribute('aria-pressed',String(Number(b.dataset.period)===step));
+  for(const b of root.querySelectorAll('[data-plot]'))b.setAttribute('aria-pressed',String((b.dataset.plot==='line')===line));
+ }
  async function load(){
-  const version=++revision,active=()=>version===revision,period=step,token=get($('asset').value);
-  const rpc=marketRpc(host.value);loading=true;
-  $('marketPair').textContent=token.symbol+' / USDT';$('marketPrice').textContent='—';$('marketDelta').textContent='';
-  $('marketRtt').textContent='检测中';$('marketRange').textContent='';$('marketBlock').textContent='';
-  lastBars=[];paint();status('读取链上直连池行情…');
+  const period=step,token=get($('asset').value),key=host.value+'/'+token.symbol,series=key+'/'+period;
+  if(request?.series===series)return;
+  request?.controller.abort();
+  const controller=new AbortController(),active=()=>!controller.signal.aborted;
+  request={controller,series};
+  const rpc=marketRpc(host.value,fetch,controller.signal);
+  // Only keep a snapshot while refreshing the very same source and pair.
+  if(quoteKey!==key){
+   quoteKey=key;
+   $('marketPair').textContent=token.symbol+' / USDT';
+   price.textContent='—';$('marketBlock').textContent='区块 —';$('marketRtt').textContent='检测中';
+  }
+  if(chartKey!==series){chartKey=series;showBars([]);}
+  shell.setAttribute('aria-busy','true');
+  status(bars.length?'更新中':'正在读取链上行情…',bars.length?'updating':'loading');
+  let quoted=false;
   try{
    const m=await getMarket(rpc,d,token);
    if(!active())return;
-   $('marketPrice').textContent=priceText(m.price,8);$('marketRtt').textContent=Math.max(1,m.latency)+' ms';
-   $('marketBlock').textContent='北京时间 · 区块 '+m.height.toLocaleString('en-US');
-   status('当前池价已读取，正在请求历史…');
+   quoted=true;
+   price.textContent=priceText(m.price,8);price.dataset.stale='false';
+   $('marketRtt').textContent=Math.max(1,m.latency)+' ms';
+   $('marketBlock').textContent='区块 '+m.height.toLocaleString('en-US');
+   if(!bars.length)status('正在读取历史行情…','loading');
    const tape=await getTape(rpc,m,period,active);
    if(!active()||!tape)return;
-   lastBars=candles(tape,period,44);
-   if(!lastBars.length){status('所选区间没有可画的储备记录；上方是当前池价。');return;}
-   const first=lastBars[0],end=lastBars.at(-1);
-   $('marketRange').textContent=chinaTime(end.time)+' · 开 '+priceText(end.open)+'　高 '+priceText(end.high)+'　低 '+priceText(end.low)+'　收 '+priceText(end.close)+'　成交量 '+volumeText(end.volume)+' USDT';
-   if(lastBars.length>1){
-    const pct=(end.close/first.open-1)*100;
-    $('marketDelta').textContent=(pct>=0?'+':'')+pct.toFixed(2)+'%';
-    $('marketDelta').dataset.down=String(pct<0);
-   }
-   status('');paint();
-  }catch(e){
+   showBars(candles(tape,period,44));
+   status(bars.length?'':'当前区间没有可绘制的储备记录。');
+  }catch{
    if(!active())return;
-   if($('marketPrice').textContent==='—'){$('marketRtt').textContent='读取失败';status('当前行情节点不可用，可换一个节点试试。');}
-   else status('当前池价可用，历史数据暂未读全。');
-  }finally{if(active())loading=false;}
+   if(!quoted){
+    price.dataset.stale='true';$('marketRtt').textContent='读取失败';
+    status(price.textContent==='—'?'行情节点不可用，请切换节点重试。':'刷新失败，显示上次池价。请切换节点或重试。','error');
+   }else status(bars.length?'池价已更新，图表仍为上次数据。':'池价已更新，历史数据暂不可用。','error');
+  }finally{
+   if(active()){shell.setAttribute('aria-busy','false');request=null;}
+  }
  }
- for(const b of root.querySelectorAll('[data-period]'))b.onclick=()=>{step=Number(b.dataset.period);setButtons();void load();};
- for(const b of root.querySelectorAll('[data-plot]'))b.onclick=()=>{line=b.dataset.plot==='line';setButtons();paint();};
+ for(const b of root.querySelectorAll('[data-period]'))b.onclick=()=>{
+  if(step===Number(b.dataset.period))return;
+  step=Number(b.dataset.period);setButtons();void load();
+ };
+ for(const b of root.querySelectorAll('[data-plot]'))b.onclick=()=>{
+  if(line===(b.dataset.plot==='line'))return;
+  line=b.dataset.plot==='line';setButtons();paint();
+ };
  $('asset').addEventListener('change',()=>void load());
  host.onchange=()=>{try{localStorage.setItem('qki.private.chart-source',host.value);}catch{}void load();};
  $('marketReload').onclick=()=>void load();
- if(typeof ResizeObserver==='function')new ResizeObserver(paint).observe(plate);
- else window.addEventListener('resize',paint);
- setInterval(()=>{if(!document.hidden&&!loading)void load();},120000);
+ let frame;
+ const resize=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(paint);};
+ if(typeof ResizeObserver==='function')new ResizeObserver(resize).observe(plate);
+ else window.addEventListener('resize',resize);
+ setInterval(()=>{if(!document.hidden&&!request)void load();},120000);
  setButtons();void load();
 }
 if(typeof document!=='undefined'){

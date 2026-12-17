@@ -26,7 +26,7 @@ export function mountRpcStatus(root,provider,{now=Date.now,clock=()=>performance
   inFlight=true;button.disabled=true;
   const checkedVersion=version,start=clock();
   let timer;
-  render({kind:'idle',label:'检测中',detail:'正在读取当前钱包节点。'});
+  if(panel.dataset.state==='idle')render({kind:'idle',label:'检测中',detail:'正在读取当前钱包节点。'});
   try{
    const [chainId,block]=await Promise.race([
     Promise.all([provider.request({method:'eth_chainId'}),provider.request({method:'eth_getBlockByNumber',params:['latest',false]})]),

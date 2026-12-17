@@ -9,7 +9,7 @@ function paint(){
 }
 if(asset&&advanced&&hours&&part&&extra&&side){
  for(const button of assetButtons)button.onclick=()=>{
-  if(!Array.from(asset.options).some(option=>option.value===button.dataset.asset))return;
+  if(asset.value===button.dataset.asset||!Array.from(asset.options).some(option=>option.value===button.dataset.asset))return;
   asset.value=button.dataset.asset;
   asset.dispatchEvent(new Event('change',{bubbles:true}));
  };
@@ -19,9 +19,7 @@ if(asset&&advanced&&hours&&part&&extra&&side){
  };
  asset.addEventListener('change',paint);
  for(const control of [hours,part,extra])control.addEventListener('input',paint);
- for(const id of ['buySide','sellSide'])byId(id).addEventListener('click',()=>{queueMicrotask(paint);});
+ side.addEventListener('change',paint);
  advanced.addEventListener('invalid',()=>{advanced.open=true;},true);
  paint();
- byId('assetNative').hidden=true;
- byId('assetQuick').hidden=false;
 }
