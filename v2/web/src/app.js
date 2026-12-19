@@ -9,7 +9,7 @@ import {customToken,parseTax} from "./pricing.js";
 import {planFunding,reviewFunding} from "./funding.js";
 import {referencePools,feeEstimates} from "./fee-values.js";
 import {settlementToken,requireSettlement} from "./books.js";
-import {quoteView,diagnosticView,cctSpotLine} from "./quote-view.js";
+import {quoteView,diagnosticView,cctSpotLine,cctPair,cctPriceHint} from "./quote-view.js";
 
 const $=id=>document.getElementById(id);
 const txt=(id,value)=>{$(id).textContent=value};
@@ -66,6 +66,11 @@ function renderPair(){
  txt("priceLabel",buy||sell?side+" · 每枚 "+base.symbol:"限价 · 每 1 "+from.symbol+" 最少收到");
  $("price").setAttribute("aria-label",$("priceLabel").textContent+"（"+quote.symbol+"）");
  txt("priceUnit",quote.symbol);txt("unit",quote.symbol);
+ const hint=cctPriceHint(from,to);
+ txt("cctPriceHint",hint);
+ $("cctPriceHint").hidden=!hint;
+ if(hint)$("price").setAttribute("aria-describedby","cctPriceHint");
+ else $("price").removeAttribute("aria-describedby");
  $("unit").classList.toggle("usdtUnit",buy||sell);
 }
 const chart=createChart(desk,demo,()=>safe(refreshMarket));
@@ -114,11 +119,10 @@ function paintPreview(q,error=""){
  $("pricing").removeAttribute("aria-busy");
  preview=q;quoteError=error;
  chart.setTrigger(Number(q?.lots.at(-1)?.trigger||0),pricePair(from,to).buy);
- const entered=$("price").value.trim();
- const spot=!q&&entered?cctSpotLine(market,from,to):"";
+ const spot=!q?cctSpotLine(market,from,to):"";
  $("pricing").hidden=!q&&!error&&!spot;
  if(q)$("pricing").innerHTML=quoteView(q,{open:expandedQuote});
- else $("pricing").innerHTML=(spot?'<div class="poolOnly">'+spot+(!error&&!$("amount").value.trim()?'<small>填写数量后可查看限价对应池价</small>':'')+'</div>':'')+
+ else $("pricing").innerHTML=(spot?'<div class="poolOnly">'+spot+(!error&&!$("amount").value.trim()?'<small>填写数量后对比未扣费均价和预计净价。'+(!demo&&!desk.account&&from.address===TOKENS.CCT.address?"卖出 CCT 需连接钱包读取税率。":"")+'</small>':'')+'</div>':'')+
   (error?'<div class="estimateNote caution">'+escape(error)+'</div>':"");
  const ready=q?.lots[0]?.out>0n && !q.extra && Number(q.lots[0].netPrice)>0;
  $("atMarket").disabled=loading||!ready;
@@ -280,9 +284,9 @@ function update(){
  txt("receive",terms?units(terms.minOut,to.decimals):"—");
  $("receive").title=$("receive").value;
  $("receive").classList.toggle("precise",$("receive").value.length>12);
- const taxed=[from,to].some(t=>[TOKENS.CCT.address,TOKENS.LUC.address].includes(t.address));
- $("taxInfo").hidden=!taxed;
- if(taxed)txt("taxInfo",demo?"模拟税率只用于演示，不代表链上税率。":"卖出税按钱包地址查询，买入税按池子地址查询。CCT 的代币税仍然适用。");
+ const luc=[from,to].some(t=>t.address===TOKENS.LUC.address);
+ $("taxInfo").hidden=!luc&&!(demo&&cctPair(from,to));
+ txt("taxInfo",demo?"模拟税率只用于演示，不代表链上税率。":luc?"LUC 可能额外扣款，实际能否成交以合约检查为准。":"");
  $("splitNote").hidden=!split || !terms;
  if(terms)txt("splitNote",(pricePair(from,to).buy?"每笔至少支付 ":"每笔至少卖出 ")+shortVal(terms.minFill,from)+" "+from.symbol+"，优先尝试整单");
  txt("formError",warning);$("formError").hidden=!warning;
@@ -363,7 +367,10 @@ function referral(){
  if(demo)$("sampleRef").onclick=()=>apply(demoRef);
 }
 function explain(){
- modal("交易与费用说明",'<b>CCT 限价与池价</b><p>你输入的是钱包净限价。“限价对应池价”用该限价、数量、税率与当前池深反推成交前的储备比，可对照 K 线。“当前池价”是此刻储备比。“未扣费价”是按当前池子模拟同一数量免除各项费用后的成交均价，仍有价格影响。税率未知时单独标出未计税的参考，不能当作成交条件。</p><b>USDT 计价</b><p>WQKI、CCT、LUC 与 USDT 交易时，买卖都填每枚的 USDT 价格。买入填最高买价，按支付总额除以实际到账数量计算。卖出填最低卖价，按实际到账 USDT 除以卖出总量计算。两种价格都包含服务费和代币税的影响。最低到账按代币最小单位向上取整。</p><b>按实际到账判断限价</b><p>卖出数量含服务费。每次成交，钱包实际收到的买入代币都要达到该笔限价。池内价格仅供参考，兑换手续费、代币税与价格影响都会改变实际到手数量。</p><b>如何看触发池价</b><p>比较的是同一交易池的价格。预计实收价按本笔卖出总量计算，已扣服务费、池内费用和可估算的代币税。金色虚线对应最小可拆单或整笔的预计触发池价。池子深度或税率变化后需重新试算。</p><b>代币税</b><p>CCT 按转出地址读取税费，税率与本池价格联动时不显示固定触发价。LUC 额外扣款可能使合约无法执行。自定义税率只用于本页试算，不会改变合约限价或授权金额。</p><b>仅在成交时扣费</b><p>主网新单需包含 USDT 或 WQKI，两者互换用 USDT 结算。买入时从支付预算扣费，卖出时从池子转出的结算币扣费。邀请奖励按结算币累计，由本人分币领取。此前的 CCT 专用合约仍独立领取，普通旧单仍按卖出币直接分账。旧单的例子：卖出 1,000 个代币时，服务费为 10 个。有邀请人时平台得 8 个，邀请人得 2 个，剩余 990 个直接从钱包转给池子。没有邀请人时平台得 10 个。转账税可能减少各方实收。</p><b>自动拆单</b><p>优先尝试整单。整单不满足限价时，寻找符合限价的部分。最多 5 笔代表每笔至少卖出总量的五分之一。余量小于最小单笔时不会强行成交。</p><b>多笔挂单和授权</b><p>可按不同价格分别挂单。同一合约中卖出同一代币的订单共享授权；新旧合约的授权分开，但占用同一钱包余额，可用余额会减去未成交余量。默认只申请新旧订单合计需要的额度，也可在确认时填写有限的授权总额。授权不足时先清零再重设，期间原单暂停成交。中途取消可用授权管理补足。旧合约的手续费折算金额只供参考。</p><b>撤单</b><p>资金保留在钱包。实盘由下单钱包支付授权、挂单及撤单 Gas，执行钱包支付成交 Gas。撤单仅取消剩余数量，代币授权需在钱包单独撤销。到价后仍受可用余额、网络与池子深度影响。</p>'+(demo?"":row("平台收款",TREASURY)+row("限价合约",contractFor())));
+ const cctHelp=cctPair(from,to)?'<b>CCT 价格怎么算？</b><p>'+escape(cctPriceHint(from,to))+'池价取交易前的储备比例。未扣费价按本笔数量试算，已经考虑交易对池价的影响。预计净价还计入 CCT 转账税、0.3% 池费和 1% 服务费。限价对应池价由你填的净限价反推。</p>'+
+  (from.address===TOKENS.CCT.address&&to.address===TOKENS.USDT.address?'<p>举例，卖出 1,000 CCT，未扣费均价为 0.015 USDT。若最终收到 10.5 USDT，每枚实收 10.5 ÷ 1,000 = 0.0105 USDT，较未扣费价低 30%。差幅随数量、池子深度和税率变化。</p>':"")+
+  '<p>卖出时按钱包地址查税，买入时按池子地址查税。动态税率可能变化。若无法核实，页面保留未扣费参考价，预计净价显示为横线。</p>':"";
+ modal("交易与费用说明",cctHelp+'<b>USDT 计价</b><p>页面按 USDT 计价时，买卖都填每枚的 USDT 价格。买入填最高买价，按支付总额除以实际到账数量计算。卖出填最低卖价，按实际到账 USDT 除以卖出总量计算。两种价格都包含服务费和代币税的影响。最低到账按代币最小单位向上取整。</p><b>按实际到账判断限价</b><p>卖出数量含服务费。每次成交，钱包实际收到的买入代币都要达到该笔限价。池内价格仅供参考，兑换手续费、代币税与价格影响都会改变实际到手数量。</p><b>如何看触发池价</b><p>比较的是同一交易池的价格。预计实收价按本笔卖出总量计算，已扣服务费、池内费用和可估算的代币税。金色虚线对应最小可拆单或整笔的预计触发池价。池子深度或税率变化后需重新试算。</p><b>代币税</b><p>LUC 额外扣款可能使合约无法执行。自定义税率只用于本页试算，不会改变合约限价或授权金额。</p><b>仅在成交时扣费</b><p>主网新单需包含 USDT 或 WQKI，两者互换用 USDT 结算。买入时从支付预算扣费，卖出时从池子转出的结算币扣费。邀请奖励按结算币累计，由本人分币领取。历史奖励保留在原合约，普通旧单仍按卖出币直接分账。旧单的例子：卖出 1,000 个代币时，服务费为 10 个。有邀请人时平台得 8 个，邀请人得 2 个，剩余 990 个直接从钱包转给池子。没有邀请人时平台得 10 个。转账税可能减少各方实收。</p><b>自动拆单</b><p>优先尝试整单。整单不满足限价时，寻找符合限价的部分。最多 5 笔代表每笔至少卖出总量的五分之一。余量小于最小单笔时不会强行成交。</p><b>多笔挂单和授权</b><p>可按不同价格分别挂单。同一合约中卖出同一代币的订单共享授权。新旧合约的授权分开，但占用同一钱包余额，可用余额会减去未成交余量。默认只申请新旧订单合计需要的额度，也可在确认时填写有限的授权总额。授权不足时先清零再重设，期间原单暂停成交。中途取消可用授权管理补足。旧合约的手续费折算金额只供参考。</p><b>撤单</b><p>资金保留在钱包。实盘由下单钱包支付授权、挂单及撤单 Gas，执行钱包支付成交 Gas。撤单仅取消剩余数量，代币授权需在钱包单独撤销。到价后仍受可用余额、网络与池子深度影响。</p>'+(demo?"":row("平台收款",TREASURY)+row("限价合约",contractFor())));
 }
 async function invite(history=false){
  if(!desk.account){await connect();if(!desk.account)return}

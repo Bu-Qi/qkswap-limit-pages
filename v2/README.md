@@ -22,6 +22,8 @@
 
 ## CCT 自定义价格
 
+只有选中 CCT 买入或卖出时，报价区才显示 CCT 提示。填写数量后可同时对比整笔与最小拆单的未扣费均价、预计净价和到账金额。相对差幅以同一数量的未扣费均价为基准。卖出 CCT 的净价用预计到账金额除以卖出总量，USDT 买入的每枚成本用支付总额除以预计收到的 CCT 数量。WQKI 买入时沿用每 1 WQKI 实收多少 CCT 的报价方向。点开「价格怎么算？查看试算明细」可看入池、转出和扣费过程。税率无法核实时，净价显示为横线。
+
 此前 CCT 与 USDT、WQKI 的专用订单使用 [专用合约](./contracts/QKSwapQuoteFeeOrders.sol) `0x8d11F262263Ef19de5E9311e21CD0D6Ca0cF5915`。[CCT 合约验证源码](https://scan.qki.dev/address/0x8d11F262263Ef19de5E9311e21CD0D6Ca0cF5915?tab=contract) · [分账与领取](./quote-fees/README.md) · [CCT 旧单统计](https://bu-qi.github.io/qkswap-limit-pages/v2/stats/?book=cct)
 
 - **当前池价（未扣费）** 是兑换之前的储备比，与 K 线口径一致。只填价格也可以先看当前池价。

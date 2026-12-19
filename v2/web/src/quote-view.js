@@ -2,13 +2,34 @@ import {TOKENS,units,pricePair,unitPrice,chartPrice} from "./domain.js";
 
 const cct=TOKENS.CCT.address.toLowerCase();
 const isCct=t=>t.address.toLowerCase()===cct;
+export const cctPair=(a,b)=>isCct(a)||isCct(b);
+
+export function cctPriceHint(a,b){
+ if(!cctPair(a,b))return "";
+ if(isCct(a))return "卖出 CCT 时，限价填扣费后每枚至少要收到的 "+b.symbol+"。";
+ if(pricePair(a,b).buy)return "买入 CCT 时，限价填计入税费后每枚最多愿意支付的 USDT。";
+ return "买入 CCT 时，限价填每 1 "+a.symbol+" 扣费后至少要收到的 CCT 数量。";
+}
 
 // Display-only comparison for the same order size. Removing all fees
 // leaves a constant-product swap at the pre-transfer pool reserves.
-export function cctBeforeFeePrice(part,{rin,rout},from,to){
- if((!isCct(from)&&!isCct(to))||part<=0n||rin<=0n||rout<=0n)return null;
- const received=part*rout/(rin+part);
+function feeFreeOutput(part,{rin,rout}){
+ return part>0n&&rin>0n&&rout>0n?part*rout/(rin+part):0n;
+}
+export function cctBeforeFeePrice(part,m,from,to){
+ if(!cctPair(from,to))return null;
+ const received=feeFreeOutput(part,m);
  return received>0n?unitPrice(part,received,from,to):null;
+}
+
+// Compare the same size in the actual limit-price direction. A USDT buy
+// divides the fixed spend by the received CCT, so the denominator changes.
+export function priceGap(noFee,out,buy){
+ if(!(noFee>0n)||!(out>0n))return "—";
+ const n=buy?noFee-out:out-noFee,d=buy?out:noFee;
+ if(!n)return "持平";
+ const bps=((n<0n?-n:n)*10000n+d/2n)/d;
+ return (n<0n?"低":"高")+(bps===0n?"不足 0.01%":"约 "+units(bps,2)+"%");
 }
 
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -47,6 +68,28 @@ function message(q){
 function tableRow(key,lots,format,cls=""){
  return '<div class="estimateRow '+cls+'"><span>'+esc(key)+'</span>'+lots.map((l,i)=>'<b>'+esc(format(l,i))+'</b>').join("")+'</div>';
 }
+function cctNetLine(l,a,b){
+ if(l.out==null||l.netPrice==null)return "";
+ const {buy,unit}=pricePair(a,b);
+ const payment=amount(l.part,a),received=amount(l.out,b);
+ const calc=buy?"支付 "+payment+" ÷ 预计到账 "+received:"预计到账 "+received+" ÷ "+(isCct(a)?"卖出 ":"支付 ")+payment;
+ return '<div class="cctMath">'+esc(calc)+' <b>≈ '+esc(value(l.netPrice,buy)+" "+unit)+'</b></div>';
+}
+function cctRates(l,from){
+ const t=isCct(from)?l.input:l.output;
+ const tax=t?.bps==null||t.unavailable?"CCT 税率待核实":(t.source==="demo"?"模拟 ":"")+"CCT "+(isCct(from)?"卖出税 ":"买入税 ")+pct(t.bps);
+ return note(tax+" · 池费 0.3% · 服务费 1%","cctRates");
+}
+function cctSteps(l,a,b){
+ const selling=isCct(a),buy=pricePair(a,b).buy;
+ const fee=l.outputFee?"池子转出 "+b.symbol+" 后，再从中扣除 1% 服务费。":
+   "先从支付总额中扣除 1% 服务费，余下的 "+a.symbol+" 用于兑换。";
+ const tax=selling?"CCT 扣除转账税后进入池子。":"池子转出的 CCT 扣除转账税后才到钱包。";
+ const swap="池子先用实际入池量 × 99.7% 得到计价数量。池子转出量 ≈ 输出币储备 × 计价数量 ÷（输入币储备 + 计价数量）。";
+ return note((l.outputFee?tax+swap+fee:fee+(selling?tax+swap:swap+tax))+
+  (buy?"每枚成本 = 支付总额 ÷ 到账 CCT。":"净价 = 到账 "+b.symbol+" ÷ 支付 "+a.symbol+"。"))+
+  note("差幅对比同一数量的未扣费均价和预计净价。各项费用的计算基数不同，不能把费率直接相加。实际成交价以钱包到账为准。");
+}
 function breakdown(l,q,heading){
  const a=q.from,b=q.to;
  const lines=[item("卖出数量",amount(l.part,a)),item("服务费（含邀请奖励）",l.fee==null?"按成交结算":amount(l.fee,l.feeAsset??a))];
@@ -56,7 +99,8 @@ function breakdown(l,q,heading){
  if(l.out!=null)lines.push(item("预计到账",amount(l.out,b)));
  if(l.required)lines.push(item("最低到账",amount(l.required,b)));
  if(l.required && l.out!=null && l.out<l.required)lines.push(item("距离最低到账还差",amount(l.required-l.out,b)));
- return '<div class="estimateBreak"><strong>'+esc(heading)+'</strong>'+lines.join("")+'</div>';
+ return '<div class="estimateBreak"><strong>'+esc(heading)+'</strong>'+lines.join("")+
+  (cctPair(a,b)?cctNetLine(l,a,b):"")+'</div>';
 }
 // Fee-free spot and the pool price implied by a custom net limit must not be
 // confused with today's fee-free execution *average* for this order size.
@@ -96,25 +140,35 @@ export function quoteView(q,{remaining=false,open=false}={}){
  const warning=q.linked?"税率随本池价格变化，无法给出固定触发价。":q.settling?"本次卖出可能触发税费结算，池价会变化。":
   q.dynamic?"动态税按当前区块试算，实际税率可能变化。":"";
  const intro='<div class="estimateTop"><span>池价 <strong>'+esc(value(Number(chartPrice(m,a,b).toPrecision(7))))+'</strong></span><span>'+esc(unit)+'</span></div>';
- const hasCct=isCct(a)||isCct(b);
+ const hasCct=cctPair(a,b);
  const showLimit=hasCct&&!!full.required;
  const beforeFees=hasCct?lots.map(l=>cctBeforeFeePrice(l.part,m,a,b)):[];
  const showBeforeFee=beforeFees.some(p=>p!=null);
  const table=(lots.some(l=>l.out!=null)||showBeforeFee)?'<div class="estimateGrid '+(lots.length===1?'single':'')+'">'+
-  tableRow(buy?"支付 USDT":"卖出数量",lots,(l,i)=>(i?"最小 ":title+" ")+value(units(l.part,a.decimals)),"lotLabel")+
+  tableRow(hasCct?(isCct(a)?"卖出 CCT":"支付 "+a.symbol):buy?"支付 USDT":"卖出数量",lots,(l,i)=>(i?"最小 ":title+" ")+value(units(l.part,a.decimals)),"lotLabel")+
   tableRow(hasCct?(buy?"预计买入净价":sell?"预计卖出净价":"预计实收净价"):(buy?"预计买入价":sell?"预计卖出价":"预计实收价"),lots,l=>value(l.netPrice,buy),"netPrice")+
   (showBeforeFee?tableRow("未扣费价",lots,(_,i)=>value(beforeFees[i],buy),"beforeFeePrice"):"")+
-  (showLimit?"":tableRow(buy?"触发池价 ≤":"触发池价 ≥",lots,l=>value(l.trigger,!buy),"triggerPrice"))+'</div>':"";
+  (showBeforeFee&&lots.some(l=>l.out>0n)?tableRow("相对未扣费价",lots,l=>priceGap(feeFreeOutput(l.part,m),l.out,buy),"cctGap"):"")+
+  (hasCct&&lots.some(l=>l.out!=null)?tableRow("预计到账 "+b.symbol,lots,l=>l.out==null?"—":value(units(l.out,b.decimals)),"cctOut"):"")+
+  (hasCct?"":tableRow(buy?"触发池价 ≤":"触发池价 ≥",lots,l=>value(l.trigger,!buy),"triggerPrice"))+'</div>':"";
  const explanation=(showBeforeFee?note("未扣费价不含服务费、池内交易费或代币税，仍计入本笔的价格影响，不作为成交依据。"):"")+
   (taxNotes.length?note(taxNotes.join(" · "),full.input.cost||full.output?.cost?"caution":""):"")+
   (warning&&!showLimit?note(warning,"caution"):"")+(q.settling&&!q.unavailable?note("已计入结算预览，分账累积的税费可能影响结果。"):"")+(q.manual?note("手填税率仅用于估算，合约仍按实际到账校验。"):"");
- const detail='<details class="estimateDetails"'+(open?" open":"")+'><summary>试算明细</summary>'+
+ const detail='<details class="estimateDetails"'+(open?" open":"")+'><summary>'+(hasCct?"价格怎么算？查看试算明细":"试算明细")+'</summary>'+
+  (hasCct?explanation+cctSteps(full,a,b):"")+
   lots.map((l,i)=>breakdown(l,q,i?"最小拆单":title)).join("")+
-  note((buy?"买入价按支付的 USDT 总额除以实际到账数量计算。":"")+"含 1% 服务费、池内 0.3% 交易费和价格影响。触发池价按当前深度与税率估算。"+(showLimit?" 对应池价是扣费前的储备比，按输入侧储备不变估算。":"")+"")+
+  (hasCct?note("当前池价取交易前的储备比例。"+(showLimit?"限价对应池价由你填写的净限价和本笔数量反推。":"")):note((buy?"买入价按支付的 USDT 总额除以实际到账数量计算。":"")+"含 1% 服务费、池内 0.3% 交易费和价格影响。触发池价按当前深度与税率估算。"))+
   (m.block?note("区块 "+Number(BigInt(m.block))):"")+'</details>';
- const head=showLimit?'<div class="estimateTop"><span>按当前池价试算</span><span>'+esc(unit)+'</span></div>':intro;
- return (showLimit?limitView(q,title):"")+'<div class="estimate">'+head+table+
-  (showLimit?message(q)+detail.replace("</summary>","</summary>"+explanation):explanation+message(q)+detail)+'</div>';
+ if(hasCct){
+  const headline='<div class="estimateTop"><strong>CCT 扣费前后</strong><span>'+esc(unit)+'</span></div>';
+  const tax=isCct(a)?full.input:full.output;
+  const caution=tax?.dynamic||tax?.linked||tax?.settling?note((isCct(a)?"按卖出钱包":"按交易池地址")+"查询，税率或结算可能随区块变化。","caution"):"";
+  return '<div class="estimate cctEstimate">'+headline+table+cctRates(full,a)+
+   (full.netPrice!=null?cctNetLine(full,a,b):"")+caution+message(q)+
+   detail+'</div>'+
+   (showLimit?limitView(q,title):'<div class="poolOnly">'+cctSpotLine(m,a,b)+'</div>');
+ }
+ return '<div class="estimate">'+intro+table+explanation+message(q)+detail+'</div>';
 }
 export function diagnosticView(lots,checks){
  return '<div class="diagnostic"><strong>合约只读试算</strong>'+
