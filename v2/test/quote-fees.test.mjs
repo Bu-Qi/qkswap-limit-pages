@@ -428,6 +428,26 @@ test("three books: V3-only placement, old cancellation, shared reservations, sep
   assert.equal((await d.funding(T.CCT,T.WQKI)).otherReserved,0n);
   account=ref.address;const inviter=new Desk();await inviter.connect();await inviter.sync();
   assert.equal(inviter.rewards.length,3);
+  const currentPage=inviter.rewardPage(),pastPage=inviter.rewardPage(true);
+  assert.equal(currentPage.target,v.instance.target);
+  assert.equal(currentPage.records.length,2);
+  assert(currentPage.records.every(r=>r.book===v.instance.target));
+  assert.equal(pastPage.target,b.instance.target);
+  assert.equal(pastPage.records.length,1);
+  assert(pastPage.records.every(r=>r.book===b.instance.target));
+  const direct={book:a.instance.target,accrued:false};
+  inviter.rewards.push(direct);
+  assert.equal(inviter.rewardPage().records.length,2);
+  assert(inviter.rewardPage(true).records.includes(direct));
+  inviter.rewards.pop();
+  const sentBefore=sends.length;
+  for(const page of [currentPage,pastPage]){
+   const rows=await inviter.claimables(page.target);
+   assert.equal(rows.length,2);assert(rows.every(r=>r.book===page.target));
+   assert.equal(rows.filter(r=>r.amount>0n).length,page===pastPage?1:2);
+  }
+  await assert.rejects(inviter.claimables(a.instance.target),/不支持/);
+  assert.equal(sends.length,sentBefore);
   const credits=await inviter.claimables();
   assert.equal(credits.length,4);assert.equal(credits.filter(x=>x.amount>0n).length,3);
   await assert.rejects(inviter.claim(T.USDT,a.instance.target),/不支持/);

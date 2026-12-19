@@ -346,11 +346,23 @@ export class Desk {
   const results=await Promise.allSettled(this.books.map(b=>b.sync(this.orderSource,valid)));
   if(!valid())return;
   this.orders=this.books.flatMap(b=>b.orders);this.rewards=this.books.flatMap(b=>b.rewards);
-  this.syncWarning=this.books.filter((_,i)=>results[i].status==="rejected").map(b=>b.label).join("、");
+  this.failedBooks=this.books.filter((_,i)=>results[i].status==="rejected");
+  this.syncWarning=this.failedBooks.map(b=>b.label).join("、");
  }
- async claimables(){
+ rewardPage(history=false){
+  const target=history?this.cct:this.current;
+  const books=history?[this.cct,this.old]:[this.current];
+  return {
+   target:target.contract,
+   records:this.rewards.filter(r=>books.some(b=>r.book===b.contract)),
+   warning:books.filter(b=>this.failedBooks?.includes(b)).map(b=>b.label).join("、")
+  };
+ }
+ async claimables(address){
   if(!this.account)return [];
-  const rows=await Promise.all([this.current,this.cct].map(async b=>{
+  const books=[this.current,this.cct].filter(b=>address===undefined||b.contract===address);
+  if(!books.length)throw Error("不支持该领取来源");
+  const rows=await Promise.all(books.map(async b=>{
    const data=asset=>({book:b.contract,source:b.label,asset});
    const assets=[TOKENS.USDT,TOKENS.WQKI];
    try{await b.guard()}catch{return assets.map(t=>({...data(t),unavailable:true}))}

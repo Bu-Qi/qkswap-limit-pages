@@ -365,27 +365,51 @@ function referral(){
 function explain(){
  modal("交易与费用说明",'<b>CCT 限价与池价</b><p>你输入的是钱包净限价。“限价对应池价”用该限价、数量、税率与当前池深反推成交前的储备比，可对照 K 线。“当前池价”是此刻储备比。“未扣费价”是按当前池子模拟同一数量免除各项费用后的成交均价，仍有价格影响。税率未知时单独标出未计税的参考，不能当作成交条件。</p><b>USDT 计价</b><p>WQKI、CCT、LUC 与 USDT 交易时，买卖都填每枚的 USDT 价格。买入填最高买价，按支付总额除以实际到账数量计算。卖出填最低卖价，按实际到账 USDT 除以卖出总量计算。两种价格都包含服务费和代币税的影响。最低到账按代币最小单位向上取整。</p><b>按实际到账判断限价</b><p>卖出数量含服务费。每次成交，钱包实际收到的买入代币都要达到该笔限价。池内价格仅供参考，兑换手续费、代币税与价格影响都会改变实际到手数量。</p><b>如何看触发池价</b><p>比较的是同一交易池的价格。预计实收价按本笔卖出总量计算，已扣服务费、池内费用和可估算的代币税。金色虚线对应最小可拆单或整笔的预计触发池价。池子深度或税率变化后需重新试算。</p><b>代币税</b><p>CCT 按转出地址读取税费，税率与本池价格联动时不显示固定触发价。LUC 额外扣款可能使合约无法执行。自定义税率只用于本页试算，不会改变合约限价或授权金额。</p><b>仅在成交时扣费</b><p>主网新单需包含 USDT 或 WQKI，两者互换用 USDT 结算。买入时从支付预算扣费，卖出时从池子转出的结算币扣费。邀请奖励按结算币累计，由本人分币领取。此前的 CCT 专用合约仍独立领取，普通旧单仍按卖出币直接分账。旧单的例子：卖出 1,000 个代币时，服务费为 10 个。有邀请人时平台得 8 个，邀请人得 2 个，剩余 990 个直接从钱包转给池子。没有邀请人时平台得 10 个。转账税可能减少各方实收。</p><b>自动拆单</b><p>优先尝试整单。整单不满足限价时，寻找符合限价的部分。最多 5 笔代表每笔至少卖出总量的五分之一。余量小于最小单笔时不会强行成交。</p><b>多笔挂单和授权</b><p>可按不同价格分别挂单。同一合约中卖出同一代币的订单共享授权；新旧合约的授权分开，但占用同一钱包余额，可用余额会减去未成交余量。默认只申请新旧订单合计需要的额度，也可在确认时填写有限的授权总额。授权不足时先清零再重设，期间原单暂停成交。中途取消可用授权管理补足。旧合约的手续费折算金额只供参考。</p><b>撤单</b><p>资金保留在钱包。实盘由下单钱包支付授权、挂单及撤单 Gas，执行钱包支付成交 Gas。撤单仅取消剩余数量，代币授权需在钱包单独撤销。到价后仍受可用余额、网络与池子深度影响。</p>'+(demo?"":row("平台收款",TREASURY)+row("限价合约",contractFor())));
 }
-async function invite(){
+async function invite(history=false){
  if(!desk.account){await connect();if(!desk.account)return}
- const url=new URL(location.href);url.search="";url.hash="";url.searchParams.set("ref",desk.account);
- const records=desk.rewards.map(r=>row((r.accrued?r.source+"入账 · ":"普通旧单已分账 · ")+short(r.hash),label(r.amount,r.asset))).join("");
- modal("邀请奖励",'<p>普通旧单成交时直接分账。新单与 CCT 旧单的奖励分合约累计，分别领取 USDT 或 WQKI。成交记录含已领金额，请以当前可领取余额为准。</p>'+
-  (demo?'<p>预览中使用虚拟奖励，不会发起交易。</p>'+btn("useExample","设置示例邀请人"):('<input readonly class="field" id="link" aria-label="个人邀请链接">'+btn("copy","复制邀请链接")+'<section id="claimPanel">正在读取可领取余额…</section><p>成交奖励记录（合约记账）</p>'+(records||"暂无记录"))));
- if(demo)$("useExample").onclick=()=>{ref=demoRef;close();$("feeDetails").hidden=false;$("feeToggle").setAttribute("aria-expanded","true");update();document.body.classList.remove("showOrders");mobileSection(false);$("orderPanel").scrollIntoView({behavior:"smooth"})};
- else{
-  $("link").value=url.href;$("copy").onclick=()=>safe(async()=>{await navigator.clipboard.writeText(url.href);txt("copy","已复制")});
-  const panel=$("claimPanel");
-  try{
-   const claims=await desk.claimables();
-   if(!panel.isConnected)return;
-   panel.innerHTML='<p>同一钱包分币种领取，领取需支付 QKI Gas。</p>'+claims.map(({asset,amount,source,unavailable},i)=>row(source+" · "+asset.symbol,unavailable?"暂时无法核对":label(amount,asset))+(amount?btn("claim"+i,"领取 "+asset.symbol,"secondary"):"")).join("");
-   for(const [{asset,amount,book,source},i] of claims.map((x,i)=>[x,i]))if(amount)$("claim"+i).onclick=()=>{
-    modal("确认领取 "+asset.symbol,row("来源",source)+row("合约地址",book)+row("当前可领取（以签名时链上余额为准）",label(amount,asset))+row("收款钱包",desk.account)+
-     '<p>领取仅限本人，需在钱包确认交易。不会新增订单或授权。</p>'+btn("confirmClaim","在钱包确认领取"));
-    $("confirmClaim").onclick=()=>busy(async()=>{await desk.claim(asset,book);log(asset.symbol+" 领取已确认");await invite()});
-   };
-  }catch(e){if(panel.isConnected)panel.textContent="当前无法核对可领取余额："+e.message;}
+ if(demo){
+  modal("邀请奖励",'<p>预览中使用虚拟奖励，不会发起交易。</p>'+btn("useExample","设置示例邀请人"));
+  $("useExample").onclick=()=>{ref=demoRef;close();$("feeDetails").hidden=false;$("feeToggle").setAttribute("aria-expanded","true");update();document.body.classList.remove("showOrders");mobileSection(false);$("orderPanel").scrollIntoView({behavior:"smooth"})};
+  return;
  }
+ const url=new URL(location.href);url.search="";url.hash="";url.searchParams.set("ref",desk.account);
+ modal("邀请奖励",'<input readonly class="field" id="link" aria-label="个人邀请链接">'+btn("copy","复制邀请链接")+
+  '<div class="rewardSwitch" role="group" aria-label="奖励来源">'+
+  '<button id="newRewards" aria-controls="rewardView">新合约</button><button id="pastRewards" aria-controls="rewardView">历史奖励</button></div>'+
+  '<section id="rewardView"></section>');
+ $("link").value=url.href;$("copy").onclick=()=>safe(async()=>{await navigator.clipboard.writeText(url.href);txt("copy","已复制")});
+ $("newRewards").onclick=()=>safe(()=>showRewards(false));
+ $("pastRewards").onclick=()=>safe(()=>showRewards(true));
+ await showRewards(history);
+}
+async function showRewards(history){
+ const {target,records,warning}=desk.rewardPage(history);
+ $("newRewards").setAttribute("aria-pressed",String(!history));
+ $("pastRewards").setAttribute("aria-pressed",String(history));
+ const notice=warning?'<p role="status">'+escape(warning)+'的奖励记录暂时无法更新，请稍后刷新。</p>':"";
+ const lines=records.map(r=>row((r.accrued?(history?"CCT 旧单入账":"入账"):"普通旧单已分账")+" · "+short(r.hash),label(r.amount,r.asset))).join("");
+ $("rewardView").innerHTML='<h3>'+(history?"CCT 旧合约可领取":"可领取奖励")+'</h3>'+
+  '<section id="claimPanel" aria-live="polite">正在读取可领取余额…</section>'+
+  '<p>'+(history?"CCT 旧奖励按币种领取。普通旧单已在成交时分账，无需领取。":"奖励按 USDT 和 WQKI 分别领取。")+'领取需支付 QKI 网络费。</p>'+
+  '<h3>成交奖励记录</h3>'+notice+(lines?'<p>记录包含已领取的奖励。</p>'+lines:warning?"":"<p>暂无奖励记录</p>");
+ // Each switch replaces this node. Ignore replies from a previous view.
+ const panel=$("claimPanel");
+ try{
+  const claims=await desk.claimables(target);
+  if(!panel.isConnected)return;
+  panel.innerHTML=claims.map(({asset,amount,unavailable},i)=>row(asset.symbol,unavailable?"暂时无法核对":label(amount,asset))+
+   (amount?btn("claim"+i,"领取 "+asset.symbol,"secondary"):"")).join("");
+  for(const [{asset,amount,book,source},i] of claims.map((x,i)=>[x,i]))if(amount)$("claim"+i).onclick=()=>{
+   modal("确认领取 "+asset.symbol,row("来源",source)+row("合约地址",book)+row("当前可领取（以签名时链上余额为准）",label(amount,asset))+row("收款钱包",desk.account)+
+    '<p>领取仅限本人，需在钱包确认交易。不会新增订单或授权。</p>'+btn("confirmClaim","在钱包确认领取"));
+   const confirm=$("confirmClaim");
+   confirm.onclick=()=>busy(async()=>{
+    await desk.claim(asset,book);
+    log(asset.symbol+" 领取已确认");
+    if(confirm.isConnected&&$("modal").open)await invite(history);
+   });
+  };
+ }catch(e){if(panel.isConnected)panel.textContent="当前无法核对可领取余额："+e.message;}
 }
 async function connect(){
  if(desk.account){

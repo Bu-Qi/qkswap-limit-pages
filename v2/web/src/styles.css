@@ -148,6 +148,15 @@ h2{font-size:1.2rem}
 #body .row b{font-weight:550;text-align:right}
 #body .primary{margin-top:14px}
 #body .secondary{display:block;width:100%;margin-top:10px;padding:11px}
+.rewardSwitch{display:flex;gap:4px;margin:20px 0 16px;padding:4px;background:var(--bg);border-radius:13px}
+.rewardSwitch button{flex:1;min-height:42px;border-radius:10px;font-weight:550;color:var(--soft)}
+.rewardSwitch [aria-pressed=true]{color:var(--mint);background:var(--accent);box-shadow:inset 0 0 0 1px #28524b}
+#rewardView h3{font-size:1rem;font-weight:600}
+#rewardView h3+section{margin-top:6px}
+#rewardView h3~.row{flex-wrap:wrap;gap:4px 12px}
+#rewardView h3~.row b{margin-left:auto}
+#rewardView #claimPanel .secondary{margin:0 0 8px;color:var(--mint)}
+#rewardView [role=status]{color:var(--gold)}
 #body .tokenLine{width:100%;display:flex;gap:14px;align-items:center;text-align:left;padding:14px 8px;border-bottom:1px solid var(--line)}
 #body .tokenLine small{color:var(--soft);display:block;font-size:.81rem}
 .field{background:var(--pane);border:1px solid var(--line);padding:13px;width:100%;border-radius:9px;font-size:.875rem}
