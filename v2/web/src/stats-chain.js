@@ -90,7 +90,7 @@ export class SnapshotReader {
    for(const e of chunk)changed.add(e.id);
   }
   let orders;
-  try{orders=project(events,now,this.m.quoteFee===true)}
+  try{orders=project(events,now,this.m.quoteFee===true,this.m.unified===true)}
   catch(e){this.prev=null;throw e}
   const groups=fundingGroups(orders);
   const check=orders.filter(o=>!stillValid||changed.has(o.id)||o.active);

@@ -57,7 +57,7 @@ export function amountOf(s,d) {
  if(v<=0n || v>MAX)throw Error("数量超出有效范围");
  return v;
 }
-export function buildTerms({amount,price,from,to,maxParts,ref,maker}) {
+export function buildTerms({amount,price,from,to,maxParts,ref,maker,outputFee=false}) {
  if(from.address===to.address)throw Error("请选择两个不同代币");
  const quantity=amountOf(amount,from.decimals);
  if(!/^\d+(?:\.\d+)?$/.test(price)||price.length>65)throw Error("请填写净到账限价");
@@ -76,7 +76,7 @@ export function buildTerms({amount,price,from,to,maxParts,ref,maker}) {
  try{referrer=ref?addressOf(ref):ZERO}catch{throw Error("请检查邀请人地址")}
  if(maker && referrer===maker)throw Error("邀请人不能是下单钱包");
  const minFill=ceil(quantity,BigInt(maxParts));
- if(minFill<(referrer===ZERO?100n:500n))throw Error("单笔太小，请增加数量或减少拆单笔数");
+ if(!outputFee&&minFill<(referrer===ZERO?100n:500n))throw Error("单笔太小，请增加数量或减少拆单笔数");
  return {maker,tokenIn:from.address,tokenOut:to.address,referrer,amountIn:quantity,minOut,minFill};
 }
 export function fees(o,part,remaining=o.amountIn){
@@ -92,4 +92,3 @@ export function quote(n,rin,rout){
 export function percent(part,whole){return Number(part*10000n/whole)/100}
 export const unexpired=(o,now)=>o.remaining>0n && !o.cancelled && o.deadline>=now;
 export function approvalSteps(old,required){return old>=required?[]:old?[0n,required]:[required]}
-

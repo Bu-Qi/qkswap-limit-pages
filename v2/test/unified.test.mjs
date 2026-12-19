@@ -1,0 +1,407 @@
+import { test, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { BrowserProvider, ContractFactory, ZeroAddress, MaxUint256, id } from "ethers";
+import ganache from "ganache";
+import { compile, compiledContract } from "../compile.mjs";
+
+const old = "contracts/QKSwapLimitOrders.sol";
+const source = "contracts/QKSwapUnifiedOrders.sol";
+const mock = "test/QuoteToken.sol", fixtures = "test/Fixtures.sol";
+const amount = 1_000_000n, reserve = 1_000_000_000n;
+const kOut = (n, rin=reserve, rout=reserve)=>n*997n*rout/(rin*1000n+n*997n);
+const taxed = (n,bps=1200n)=>n-n*bps/10000n;
+const tx = async p=>(await p).wait();
+const approve = (token, contract, n=amount)=>tx(token.connect(maker).approve(contract.target,n));
+const event = (r,b,name)=>r.logs.filter(l=>l.address===b.target).map(l=>b.interface.parseLog(l)).find(e=>e?.name===name).args;
+const transfers = (r,t)=>r.logs.filter(l=>l.address===t.target && l.topics[0]===id("Transfer(address,address,uint256)")).map(l=>t.interface.parseLog(l).args);
+const place = async (o,b=book)=>event(await tx(b.connect(maker).placeOrder(o)),b,"OrderPlaced").id;
+const fill = (o,n=o.amountIn,remaining=o.amountIn,b=book)=>tx(b.connect(exec).fillOrder(o,n,remaining,{gasLimit:1_200_000}));
+const sim = (o,n=o.amountIn,remaining=o.amountIn)=>book.connect(exec).fillOrder.staticCall(o,n,remaining);
+const claim = (owner,t)=>tx(book.connect(owner).claim(t.target));
+let provider,rpc,admin,maker,exec,ref,treasury,other,book,legacy,asset,u,w,f,pU,pW,now,stamp;
+let salt=1,more;
+function order(input=asset,output=u,changes={}) {
+  return {maker:maker.address,referrer:ref.address,tokenIn:input.target??input.address,tokenOut:output.target??output.address,
+    amountIn:amount,minFill:1000n,minOut:1n,deadline:now+3600,salt:++salt,...changes};
+}
+before(async()=>{
+  const files=[source,old,fixtures,mock];
+  const result=more=compile(Object.fromEntries(files.map(s=>[s,readFileSync(s,"utf8")])));
+  provider=ganache.provider({chain:{chainId:20181205,hardfork:"istanbul"},logging:{quiet:true}});
+  rpc=new BrowserProvider(provider,undefined,{cacheTimeout:-1});
+  rpc.pollingInterval=15;
+  [admin,maker,exec,ref,treasury,other]=await Promise.all([0,1,2,3,4,5].map(i=>rpc.getSigner(i)));
+  async function deploy(path,name,...args){
+    const {abi,bytecode}=compiledContract(result,path,name);
+    const c=await new ContractFactory(abi,bytecode,admin).deploy(...args);
+    await c.waitForDeployment();
+    return c;
+  }
+  asset=await deploy(mock,"QuoteTestToken");
+  u=await deploy(mock,"QuoteTestToken");
+  w=await deploy(mock,"QuoteTestToken");
+  f=await deploy(fixtures,"TestFactory");
+  pU=await deploy(fixtures,"TestPair",u.target,asset.target);
+  pW=await deploy(fixtures,"TestPair",asset.target,w.target);
+  for(const [q,p] of [[u,pU],[w,pW]]){
+    await tx(f.setPair(q.target,asset.target,p.target));
+    await tx(asset.mint(p.target,reserve));
+    await tx(q.mint(p.target,reserve));
+    await tx(p.sync());
+  }
+  await tx(asset.setRate(1200,false));
+  const args=[f.target,exec.address,treasury.address];
+  legacy=await deploy(old,"QKSwapLimitOrders",...args);
+  book=await deploy(source,"QKSwapUnifiedOrders",...args,u.target,w.target);
+  for(const t of [asset,u,w]){
+    await tx(t.mint(maker.address,10n*amount));
+    await approve(t,book);
+    await approve(t,legacy);
+  }
+  now=(await rpc.getBlock("latest")).timestamp;
+  stamp=await rpc.send("evm_snapshot",[]);
+});
+beforeEach(async()=>{
+  assert(await rpc.send("evm_revert",[stamp]));
+  stamp=await rpc.send("evm_snapshot",[]);
+});
+after(async()=>{await provider?.disconnect();});
+
+for (const sell of [true,false]) for(const useUSD of [true,false]){
+  test((sell?"sell":"buy")+" asset vs "+(useUSD?"USDT":"WQKI")+" with referral and two claims",async()=>{
+    const q=useUSD?u:w,p=useUSD?pU:pW;
+    const [a,b]=sell?[asset,q]:[q,asset];
+    const gross=sell?kOut(taxed(amount)):amount;
+    const fee=gross/100n, reward=gross/500n;
+    const net=sell?gross-fee:taxed(kOut(amount-fee));
+    const o=order(a,b,{minOut:net});
+    const oid=await place(o);
+    assert.equal(await book.orderId(o),oid);
+    assert.equal(await sim(o),net);
+    const r=await fill(o);
+    const e=event(r,book,"OrderFilled");
+    assert.deepEqual([e.feeToken,e.quoteBase,e.fee,e.reward,e.netOut,e.remaining],
+      [q.target,gross,fee,reward,net,0n]);
+    assert.equal(await book.state(oid),1n);
+    assert.equal(await a.balanceOf(maker.address),9n*amount);
+    assert.equal(await a.allowance(maker.address,book.target),0n);
+    assert.equal(await b.balanceOf(maker.address),10n*amount+net);
+    assert.equal(await asset.balanceOf(book.target),0n);
+    assert.equal(await q.balanceOf(book.target),fee);
+    assert.equal(await book.totalOwed(q.target),fee);
+    assert.equal(await q.balanceOf(ref.address)+await q.balanceOf(treasury.address),0n);
+    assert.equal(await asset.balanceOf(ref.address)+await asset.balanceOf(treasury.address),0n);
+    assert.equal(await book.claimable(q.target,ref.address),reward);
+    assert.equal(await book.claimable(q.target,treasury.address),fee-reward);
+    const logs=transfers(r,asset);
+    assert.equal(logs.length,3);
+    assert.equal(logs[0].to,sell?p.target:maker.address);
+    assert(logs.every(l=>l.from===(sell?maker.address:p.target)));
+    assert.equal(transfers(r,q).length,2);
+    assert.equal(r.logs.filter(l=>l.address===book.target).length,1);
+    await assert.rejects(book.connect(other).claim.staticCall(q.target),/NothingToClaim/);
+    await assert.rejects(book.connect(ref).claim.staticCall(asset.target),/InvalidPair/);
+    const r1=await claim(ref,q);
+    assert.equal(event(r1,book,"Claimed").amount,reward);
+    assert.equal(transfers(r1,asset).length,0);
+    assert.equal(await q.balanceOf(ref.address),reward);
+    await assert.rejects(book.connect(ref).claim.staticCall(q.target),/NothingToClaim/);
+    await claim(treasury,q);
+    assert.equal(await q.balanceOf(treasury.address),fee-reward);
+    assert.equal(await book.totalOwed(q.target),0n);
+    assert.equal(await q.balanceOf(book.target),0n);
+  });
+}
+
+test("replay identical block, order and 12% tax through V2 and quote settlement",async()=>{
+  for(const sell of [true,false]){
+    const o=sell?order():order(u,asset);
+    const snapshot=await rpc.send("evm_snapshot",[]);
+    await place(o,legacy);
+    const a=await fill(o,amount,amount,legacy);
+    const oldLogs=transfers(a,asset);
+    assert.equal(oldLogs.length,sell?9:3);
+    if(sell){
+      assert.equal(await asset.balanceOf(ref.address),taxed(amount/500n));
+      assert.equal(await asset.balanceOf(treasury.address),taxed(amount/100n-amount/500n));
+    }
+    assert(await rpc.send("evm_revert",[snapshot]));
+    await place(o);
+    const b=await fill(o);
+    const currentLogs=transfers(b,asset);
+    assert.equal(currentLogs.length,3);
+    const stats=r=>({asset:transfers(r,asset).length,quote:transfers(r,u).length,gas:Number(r.gasUsed)});
+    console.log("LOCAL_FIXTURE",JSON.stringify({sell,old:stats(a),new:stats(b)}));
+  }
+});
+for(const sell of [true,false]){
+  test((sell?"sell":"buy")+" split rounding, dynamic taxes, interim claim, final close",async()=>{
+    const o=sell?order():order(u,asset);
+    const oid=await place(o);
+    let left=amount,basis=0n,fees=0n,rewards=0n,received=0n;
+    const parts=[123_457n,333_359n,262_689n,280_495n];
+    for (const [i,n] of parts.entries()){
+      await tx(asset.setRate([1200,3000,15,6500][i],false));
+      const r=await fill(o,n,left);
+      const e=event(r,book,"OrderFilled");
+      assert.equal(transfers(r,asset).length,3);
+      assert.equal(e.quoteBase,sell?e.netOut+e.fee:n);
+      left-=n; basis+=e.quoteBase;fees+=e.fee;rewards+=e.reward;received+=e.netOut;
+      assert.equal(e.remaining,left);
+      assert.equal(fees,basis/100n);
+      assert.equal(rewards,basis/500n);
+      assert.equal(await book.feeCarry(oid),left?basis%500n:0n);
+      assert.equal(await book.totalOwed(u.target),await u.balanceOf(book.target));
+      assert.equal(await book.state(oid),left?left+2n:1n);
+      if(i===0)await claim(ref,u);
+    }
+    assert.equal(left,0n);
+    assert.equal(await (sell?u:asset).balanceOf(maker.address),10n*amount+received);
+    assert.equal(await book.claimable(u.target,treasury.address),fees-rewards);
+    await claim(ref,u);
+    assert.equal(await u.balanceOf(ref.address),rewards);
+    await assert.rejects(sim(o),/Stale/);
+  });
+
+  test((sell?"sell":"buy")+" one-atom net shortfall reverts all balances, accrual and allowance",async()=>{
+    const [a,b]=sell?[asset,u]:[u,asset];
+    const gross=kOut(taxed(amount));
+    const net=sell?gross-gross/100n:taxed(kOut(990000n));
+    const o=order(a,b,{minOut:net+1n}),oid=await place(o);
+    await assert.rejects(sim(o),/BelowLimit/);
+    await assert.rejects(fill(o),/revert/);
+    assert.equal(await book.state(oid),amount+2n);
+    assert.equal(await book.totalOwed(u.target),0n);
+    assert.equal(await book.claimable(u.target,ref.address),0n);
+    assert.equal(await u.balanceOf(book.target),0n);
+    assert.equal(await asset.balanceOf(maker.address),10n*amount);
+    assert.equal(await u.balanceOf(maker.address),10n*amount);
+    assert.equal(await a.allowance(maker.address,book.target),amount);
+    assert.equal(await u.balanceOf(pU.target),reserve);
+    assert.equal(await asset.balanceOf(pU.target),reserve);
+  });
+}
+
+test("only an eligible pair, immutable referrer, maker control, no replay or small remainder",async()=>{
+  const o=order(),c=book.connect(maker);
+  for(const invalid of [maker.address,book.target,asset.target,pU.target,w.target,f.target]){
+    await assert.rejects(c.placeOrder.staticCall({...o,referrer:invalid}),/InvalidOrder|InvalidPair/);
+  }
+  for(const [a,b] of [[u,w],[w,u],[asset,other],[other,u],[asset,asset],[u,u],[w,w]]){
+    await assert.rejects(c.placeOrder.staticCall(order(a,b)),/InvalidPair/);
+  }
+  await assert.rejects(c.placeOrder.staticCall(order(u,asset,{minFill:499n})),/InvalidPart/);
+  await assert.rejects(book.placeOrder.staticCall(o),/Unauthorized/);
+  const oid=await place(o);
+  await assert.rejects(book.fillOrder.staticCall(o,amount,amount),/Unauthorized/);
+  await assert.rejects(book.cancelOrder.staticCall(o),/Unauthorized/);
+  await assert.rejects(sim({...o,referrer:other.address}),/Stale/);
+  await assert.rejects(sim(o,amount-1n),/InvalidPart/);
+  await assert.rejects(sim(o,999n),/InvalidPart/);
+  await assert.rejects(sim(o,amount+1n),/InvalidPart/);
+  const r=await fill(o,amount/2n);
+  const e=event(r,book,"OrderFilled");
+  await assert.rejects(sim(o),/Stale/);
+  await tx(c.cancelOrder(o));
+  assert.equal(await book.state(oid),2n);
+  assert.equal(await book.claimable(u.target,ref.address),e.reward);
+  await assert.rejects(sim(o,amount/2n,amount/2n),/Stale/);
+  await assert.rejects(c.placeOrder.staticCall(o),/Stale/);
+});
+
+test("no inviter, nonstandard empty ERC20 responses, and no accidental surplus payouts",async()=>{
+  await tx(u.silent(book.target));
+  await tx(u.mint(book.target,9191n));
+  const o=order(u,asset,{referrer:ZeroAddress});
+  await place(o);
+  const e=event(await fill(o),book,"OrderFilled");
+  assert.equal(e.reward,0n);
+  assert.equal(e.fee,amount/100n);
+  assert.equal(await book.claimable(u.target,ZeroAddress),0n);
+  assert.equal(await book.claimable(u.target,treasury.address),e.fee);
+  await claim(treasury,u);
+  assert.equal(await u.balanceOf(book.target),9191n);
+  assert.equal(await u.balanceOf(treasury.address),e.fee);
+  assert.equal(await book.totalOwed(u.target),0n);
+});
+
+test("asset sender extra debit, expiry, revoked allowance and forged pool rejected",async()=>{
+  const o=order();
+  await place(o);
+  await tx(asset.setRate(1000,true));
+  await assert.rejects(sim(o),/TransferFailed/);
+  await tx(asset.setRate(1000,false));
+  await approve(asset,book,0n);
+  await assert.rejects(sim(o),/TransferFailed/);
+  await tx(f.setPair(asset.target,u.target,pW.target));
+  await assert.rejects(sim(o),/InvalidPair/);
+  await rpc.send("evm_increaseTime",[3800]);
+  await rpc.send("evm_mine",[]);
+  await assert.rejects(sim(o),/Expired/);
+});
+
+test("pre-existing pool surplus is excluded from settlement",async()=>{
+  await tx(asset.mint(pU.target,50_000n));
+  const o=order();
+  await place(o);
+  const e=event(await fill(o),book,"OrderFilled");
+  assert.equal(e.quoteBase,kOut(taxed(amount)));
+});
+
+test("reject unexpected quote tax on input, output or withdrawal without losing existing credits",async()=>{
+  const a=order(u,asset),b=order();
+  await place(a);await place(b);
+  await tx(u.setRate(300,false));
+  await assert.rejects(sim(a),/TransferFailed/);
+  await assert.rejects(sim(b),/TransferFailed/);
+  await tx(u.setRate(0,false));
+  await fill(a);
+  await tx(u.setRate(1000,false));
+  const before=await book.claimable(u.target,ref.address);
+  await assert.rejects(book.connect(ref).claim.staticCall(u.target),/TransferFailed/);
+  await assert.rejects(tx(book.connect(ref).claim(u.target,{gasLimit:400000})),/revert/);
+  assert.equal(await book.claimable(u.target,ref.address),before);
+  assert.equal(await book.totalOwed(u.target),amount/100n);
+  await tx(u.setRate(0,false));
+  await tx(u.reject(ref.address));
+  await assert.rejects(book.connect(ref).claim.staticCall(u.target),/TransferFailed/);
+  await fill(b);
+  await claim(treasury,u);
+  assert.equal(await book.totalOwed(u.target),await book.claimable(u.target,ref.address));
+  await tx(u.reject(ZeroAddress));
+  await claim(ref,u);
+  assert.equal(await u.balanceOf(book.target),0n);
+});
+
+test("reentrant callbacks blocked during trade and withdrawal",async()=>{
+  const o=order();
+  await place(o);
+  await tx(asset.reenter(book.target,book.interface.encodeFunctionData("cancelOrder",[o])));
+  await fill(o);
+  assert.equal(await asset.blocked(),true);
+  await tx(u.reenter(book.target,book.interface.encodeFunctionData("claim",[u.target])));
+  await claim(ref,u);
+  assert.equal(await u.blocked(),true);
+  assert.equal(await book.claimable(u.target,ref.address),0n);
+});
+
+test("one claim collects multiple orders, no cross-token or cross-beneficiary leakage",async()=>{
+  const list=[order(u,asset,{amountIn:400000n}),order(u,asset,{amountIn:600000n}),order(w,asset)];
+  for (const o of list){ await place(o);await fill(o); }
+  assert.equal(await book.claimable(u.target,ref.address),amount/500n);
+  assert.equal(await book.claimable(w.target,ref.address),amount/500n);
+  const r=await claim(ref,u);
+  assert.equal(transfers(r,u).length,1);
+  assert.equal(await u.balanceOf(ref.address),2000n);
+  assert.equal(await book.claimable(w.target,ref.address),amount/500n);
+  assert.equal(await book.totalOwed(w.target),amount/100n);
+  assert.equal(await book.totalOwed(u.target),amount/100n-amount/500n);
+});
+
+test("128-bit upper boundary cannot collide with a terminal status",async()=>{
+  const top=MaxUint256>>128n;
+  const o=order(asset,u,{amountIn:top,minOut:top});
+  const oid=await place(o);
+  assert.equal(await book.state(oid),top+2n);
+  await tx(book.connect(maker).cancelOrder(o));
+  assert.equal(await book.state(oid),2n);
+});
+test("treasury as inviter, no double claim, and independent outstanding referrals",async()=>{
+  await approve(u,book,3n*amount);
+  for(const beneficiary of [treasury,ref,other]){
+    const o=order(u,asset,{referrer:beneficiary.address});
+    await place(o);
+    await fill(o);
+  }
+  assert.equal(await book.totalOwed(u.target),30000n);
+  assert.equal(await book.claimable(u.target,treasury.address),26000n);
+  await claim(treasury,u);
+  assert.equal(await book.totalOwed(u.target),4000n);
+  await assert.rejects(book.connect(treasury).claim.staticCall(u.target),/NothingToClaim/);
+  await claim(other,u);
+  assert.equal(await u.balanceOf(ref.address),0n);
+  assert.equal(await book.claimable(u.target,ref.address),2000n);
+  await claim(ref,u);
+  assert.equal(await book.totalOwed(u.target),0n);
+  assert.equal(await u.balanceOf(book.target),0n);
+});
+
+test("partial sale followed by platform withdrawal and another sale preserves open carry",async()=>{
+  const o=order();
+  const oid=await place(o);
+  await fill(o,405789n);
+  const residue=await book.feeCarry(oid);
+  const debt=await book.claimable(u.target,ref.address);
+  await claim(treasury,u);
+  assert.equal(await book.feeCarry(oid),residue);
+  assert.equal(await book.totalOwed(u.target),debt);
+  await fill(o,594211n,594211n);
+  assert.equal(await book.state(oid),1n);
+  assert.equal(await book.totalOwed(u.target),await u.balanceOf(book.target));
+  await claim(ref,u);
+  await claim(treasury,u);
+  assert.equal(await u.balanceOf(book.target),0n);
+});
+
+
+async function token(){
+ const {abi,bytecode}=compiledContract(more,mock,'QuoteTestToken');
+ const t=await new ContractFactory(abi,bytecode,admin).deploy();
+ await t.waitForDeployment();await tx(t.mint(maker.address,amount*10n));await approve(t,book,amount*5n);
+ return t;
+}
+async function pair(a,b){
+ const {abi,bytecode}=compiledContract(more,fixtures,'TestPair');
+ const p=await new ContractFactory(abi,bytecode,admin).deploy(a.target,b.target);
+ await p.waitForDeployment();await tx(f.setPair(a.target,b.target,p.target));
+ for(const t of [a,b])await tx(t.mint(p.target,reserve));
+ await tx(p.sync());return p;
+}
+test("a real fixture pool without USDT or WQKI is rejected both ways, even with a referral",async()=>{
+ const x=await token();await pair(asset,x);
+ for(const [a,b] of [[asset,x],[x,asset]]){
+  await assert.rejects(book.feeTokenFor(a.target,b.target),/InvalidPair/);
+  await assert.rejects(book.connect(maker).placeOrder.staticCall(order(a,b)),/InvalidPair/);
+ }
+});
+test("a second asset can use either quote, with the same ledgers as CCT",async()=>{
+ const x=await token();
+ for(const q of [u,w]){
+  await pair(x,q);
+  const buy=order(q,x),sell=order(x,q);
+  await place(buy);await place(sell);
+  const a=event(await fill(buy),book,"OrderFilled"),b=event(await fill(sell),book,"OrderFilled");
+  assert.equal(a.feeToken,q.target);assert.equal(b.feeToken,q.target);
+  assert.equal(a.quoteBase,amount);assert.equal(b.quoteBase,b.netOut+b.fee);
+  const orig=order(asset,q);
+  await place(orig);const c=event(await fill(orig,amount/2n),book,"OrderFilled");
+  const due=a.reward+b.reward+c.reward;
+  assert.equal(await book.claimable(q.target,ref.address),due);
+  assert.equal(await book.claimable(x.target,ref.address),0n);
+  assert.equal(await x.balanceOf(book.target),0n);
+  await claim(ref,q);assert.equal(await q.balanceOf(ref.address),due);
+ }
+});
+for(const buy of [true,false])test("USDT takes priority in "+(buy?"USDT to WQKI":"WQKI to USDT"),async()=>{
+ await pair(w,u);
+ const o=buy?order(u,w):order(w,u),gross=buy?amount:kOut(amount),fee=gross/100n;
+ assert.equal(await book.feeTokenFor(o.tokenIn,o.tokenOut),u.target);
+ await place(o);
+ const r=await fill(o),e=event(r,book,"OrderFilled");
+ assert.equal(e.quoteBase,gross);assert.equal(e.feeToken,u.target);
+ assert.equal(e.netOut,buy?kOut(amount-fee):gross-fee);
+ assert.equal(await book.claimable(u.target,ref.address),gross/500n);
+ assert.equal(await book.claimable(u.target,treasury.address),fee-gross/500n);
+ assert.equal(await book.totalOwed(w.target),0n);
+ assert.equal(await book.totalOwed(u.target),fee);
+ assert.equal(await u.balanceOf(book.target),fee);
+ assert.equal(await w.balanceOf(book.target),0n);
+});
+test("an output below the promised net minimum cannot credit fees",async()=>{
+ const o=order(asset,w,{minOut:kOut(taxed(amount))});
+ await place(o);
+ await assert.rejects(sim(o),/BelowLimit/);
+ assert.equal(await book.totalOwed(w.target),0n);
+ assert.equal(await book.claimable(w.target,ref.address),0n);
+});

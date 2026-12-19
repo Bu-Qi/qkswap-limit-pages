@@ -1,12 +1,12 @@
 // Compiled ONLY by the explicit, deployment-pinned production build.
-import {config,quoteRelease} from "build:deployment";
+import {config,quoteRelease,unifiedRelease} from "build:deployment";
 import {Interface,keccak256,randomBytes,toQuantity,zeroPadValue} from "ethers";
 import {CHAIN_ID,FACTORY,TREASURY,TOKENS,addressOf,units,missedLimit} from "./domain.js";
 import {createReader,call,requirePair,limitABI,tokenABI,readToken,readableError} from "./chain.js";
 import {checkLucDebit,liveTax} from "./tax.js";
 import {coverage,planFunding,recheck} from "./funding.js";
 import {PoolHistory} from "./history.js";
-import {cctFeeToken,sharedFunding} from "./books.js";
+import {requireSettlement,acrossBooks} from "./books.js";
 import {quoteOrder} from "./pricing.js";
 export const demo=false;
 export const demoRef="";
@@ -166,10 +166,8 @@ class Book {
  }
  async funding(asset,floor=0n){
   const block=await this.rpc("eth_getBlockByNumber",["latest",false]);
-  const peer=this.peer;
-  const supported=peer&&!peer.isQuote||peer&&[peer.pin.asset,peer.pin.usdt,peer.pin.wqki].includes(asset.address);
-  const [mine,other]=await Promise.all([this.ownFunding(asset,floor,block),supported?peer.ownFunding(asset,floor,block):null]);
-  return sharedFunding(mine,other);
+  const [mine,...others]=await Promise.all([this,...this.peers].map(b=>b.ownFunding(asset,floor,block)));
+  return acrossBooks(mine,others);
  }
  async ensureFunding(asset,review,report){
   if(review.book!==this.contract)throw Error("授权合约已变化");
@@ -208,16 +206,19 @@ class Book {
  async place(o,from,to,duration,report,review){
   try{
    await this.guard();
-   if(this.isQuote && !cctFeeToken(from.address,to.address))throw Error("不支持该结算币种");
-   if(this.isQuote && [this.pin.asset,this.pin.usdt,this.pin.wqki,this.pin.factory,this.peer?.contract].includes(o.referrer))
+   if(!this.unified)throw Error("旧合约仅供处理历史订单");
+   const quote=requireSettlement(from.address,to.address);
+   if([from.address,to.address,TOKENS.USDT.address,TOKENS.WQKI.address,FACTORY,...this.peers.map(b=>b.contract)].includes(o.referrer))
     throw Error("请选择有效的邀请人地址");
-   if(this.isQuote && from.address!==this.pin.asset && o.minFill<(o.referrer==="0x0000000000000000000000000000000000000000"?100n:500n))
+   if(from.address===quote && o.minFill<(o.referrer==="0x0000000000000000000000000000000000000000"?100n:500n))
     throw Error("最小拆单金额过低");
    if(o.maker!==this.account || o.tokenIn!==from.address || o.tokenOut!==to.address)throw Error("下单参数已变更");
    const pair=await requirePair(this.rpc,o.tokenIn,o.tokenOut);
+   const [onchain]=await call(this.rpc,this.abi,this.contract,"feeTokenFor",[o.tokenIn,o.tokenOut]);
+   if(onchain!==quote)throw Error("结算币与链上规则不符");
    if(o.referrer===pair || o.referrer===this.contract)throw Error("邀请人不能是交易池或合约");
    if(o.tokenIn===TOKENS.LUC.address){
-    await checkLucDebit(o,this.taxReader(toQuantity(await this.read("eth_blockNumber"))));
+    await checkLucDebit({...o,from,to,quoteFee:true},this.taxReader(toQuantity(await this.read("eth_blockNumber"))));
    }
    review??=planFunding(await this.funding(from),o.amountIn);
    if(review.amount!==o.amountIn||review.owner!==o.maker||review.token!==o.tokenIn)throw Error("授权预览已变化，请刷新");
@@ -274,7 +275,7 @@ class Book {
     if(name==="OrderCancelled"){o.cancelled=true;continue}
     o.remaining=args.remaining;o.received+=args.netOut;
     o.fills.push({part:args.part,out:args.netOut,fee:args.fee,reward:args.reward,feeToken:this.isQuote?args.feeToken:o.tokenIn,hash:l.transactionHash});
-    if(o.referrer===this.account)rewards.push({token:this.isQuote?args.feeToken:o.tokenIn,amount:args.reward,hash:l.transactionHash,accrued:this.isQuote});
+    if(o.referrer===this.account)rewards.push({source:this.label,book:this.contract,token:this.isQuote?args.feeToken:o.tokenIn,amount:args.reward,hash:l.transactionHash,accrued:this.isQuote});
    }
   }
   const alloc=async addr=>this.token(addr,read).catch(()=>({address:addr,decimals:0,symbol:"原始单位"}));
@@ -295,20 +296,32 @@ class Book {
 // Separate contract IDs, allowances and logs; share the maker's token balance.
 export class Desk {
  constructor(){
+  if(!quoteRelease||!unifiedRelease)throw Error("尚未配置通用合约或历史 CCT 合约，不能开放新单");
   this.old=new Book(config,limitABI);
-  this.new=quoteRelease?new Book(quoteRelease.config,new Interface(quoteRelease.abi),true):null;
-  if(this.new){this.old.peer=this.new;this.new.peer=this.old;}
+  this.cct=new Book(quoteRelease.config,new Interface(quoteRelease.abi),true);
+  this.current=new Book(unifiedRelease.config,new Interface(unifiedRelease.abi),true);
+  this.current.unified=true;
+  this.books=[this.old,this.cct,this.current];
+  if(new Set(this.books.map(b=>addressOf(b.contract))).size!==3)throw Error("合约地址重复");
+  this.books.forEach((b,i)=>{
+   b.label=["普通旧单","CCT 旧单","通用新单"][i];
+   b.peers=this.books.filter(other=>other!==b);
+  });
   this.orders=[];this.rewards=[];
  }
  get account(){return this.old.account}
- get contract(){return this.old.contract}
+ get contract(){return this.current.contract}
  get tokens(){return this.old.tokens}
  contractFor(a,b){return this.pick(a,b).contract}
- pick(a,b){return this.new&&cctFeeToken(a?.address,b?.address)?this.new:this.old}
- byAddress(address){if(address===this.new?.contract)return this.new;if(address===this.old.contract)return this.old;throw Error("订单合约未知")}
+ pick(a,b){requireSettlement(a?.address,b?.address);return this.current}
+ byAddress(address){
+  const b=this.books.find(x=>x.contract===address);
+  if(!b)throw Error("订单合约未知");
+  return b;
+ }
  async connect(){
   const account=await this.old.connect();
-  if(this.new)this.new.account=account;
+  for(const b of [this.cct,this.current])b.account=account;
   return account;
  }
  token(...a){return this.old.token(...a)}
@@ -318,35 +331,44 @@ export class Desk {
  market(a,b,at,reference){return this.old.market(a,b,at,reference?.source??this.marketSource,reference?.tape??this.marketTape)}
  history(...a){return this.old.history(...a)}
  async preview(o,m,manual){
-  const quote=o.book?this.byAddress(o.book).isQuote:!!this.pick(o.from,o.to).isQuote;
-  const feeCarry=quote&&o.id?(await call(m.source?.read??this.new.read,this.new.abi,this.new.contract,"feeCarry",[o.id],m.block))[0]:0n;
-  return this.old.preview({...o,quoteFee:quote,feeCarry},m,manual);
+  const b=o.book?this.byAddress(o.book):this.pick(o.from,o.to);
+  const feeCarry=b.isQuote&&o.id?(await call(m.source?.read??b.read,b.abi,b.contract,"feeCarry",[o.id],m.block))[0]:0n;
+  return b.preview({...o,quoteFee:b.isQuote,feeCarry},m,manual);
  }
  inspect(o,...a){return this.byAddress(o.book).inspect(o,...a)}
- funding(a,b,address){return (address?this.byAddress(address):this.pick(a,b)).funding(a)}
+ async funding(a,b,address){return (address?this.byAddress(address):this.pick(a,b)).funding(a)}
  restore(a,review,report){return this.byAddress(review.book).restore(a,review,report)}
- place(o,a,b,...p){return this.pick(a,b).place(o,a,b,...p)}
+ async place(o,a,b,...p){return this.pick(a,b).place(o,a,b,...p)}
  cancel(o){return this.byAddress(o.book).cancel(o)}
  async sync(){
   const ticket=this.syncTicket=(this.syncTicket??0)+1;
   const valid=()=>this.syncTicket===ticket;
-  const [old,quote]=await Promise.allSettled([this.old.sync(this.orderSource,valid),this.new?.sync(this.orderSource,valid)]);
+  const results=await Promise.allSettled(this.books.map(b=>b.sync(this.orderSource,valid)));
   if(!valid())return;
-  const books=[this.old,this.new].filter(Boolean);
-  // Retain a previously verified book if the selected RPC's history is unavailable.
-  this.orders=books.flatMap(b=>b.orders);this.rewards=books.flatMap(b=>b.rewards);
-  this.syncWarning=[old.status==="rejected"?"旧合约":null,quote.status==="rejected"?"新版 CCT 合约":null].filter(Boolean).join("、");
+  this.orders=this.books.flatMap(b=>b.orders);this.rewards=this.books.flatMap(b=>b.rewards);
+  this.syncWarning=this.books.filter((_,i)=>results[i].status==="rejected").map(b=>b.label).join("、");
  }
  async claimables(){
-  if(!this.new||!this.account)return [];
-  await this.new.guard();
-  return Promise.all([TOKENS.USDT,TOKENS.WQKI].map(async asset=>({asset,amount:(await call(this.new.rpc,this.new.abi,this.new.contract,"claimable",[asset.address,this.account]))[0]})));
+  if(!this.account)return [];
+  const rows=await Promise.all([this.current,this.cct].map(async b=>{
+   const data=asset=>({book:b.contract,source:b.label,asset});
+   const assets=[TOKENS.USDT,TOKENS.WQKI];
+   try{await b.guard()}catch{return assets.map(t=>({...data(t),unavailable:true}))}
+   return Promise.all(assets.map(async asset=>{
+    try{
+     const [amount]=await call(b.rpc,b.abi,b.contract,"claimable",[asset.address,this.account]);
+     return {...data(asset),amount};
+    }catch{return {...data(asset),unavailable:true}}
+   }));
+  }));
+  return rows.flat();
  }
- async claim(asset){
-  if(!this.new||![TOKENS.USDT.address,TOKENS.WQKI.address].includes(asset.address))throw Error("不支持该领取币种");
-  await this.new.guard();
-  const [amount]=await call(this.new.rpc,this.new.abi,this.new.contract,"claimable",[asset.address,this.account]);
+ async claim(asset,address){
+  const b=this.byAddress(address);
+  if(!b.isQuote||![TOKENS.USDT.address,TOKENS.WQKI.address].includes(asset.address))throw Error("不支持该领取币种或来源");
+  await b.guard();
+  const [amount]=await call(b.rpc,b.abi,b.contract,"claimable",[asset.address,this.account]);
   if(!amount)throw Error("该币种当前没有可领取余额");
-  return this.new.submit(this.new.contract,this.new.abi.encodeFunctionData("claim",[asset.address]));
+  return b.submit(b.contract,b.abi.encodeFunctionData("claim",[asset.address]));
  }
 }

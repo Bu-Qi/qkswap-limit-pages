@@ -1,4 +1,5 @@
 import {cctLimitPool} from "./cct-limit.js";
+import {requireSettlement} from "./books.js";
 import {TOKENS,ZERO,fees,quote,ceil,unitPrice} from "./domain.js";
 
 export const customToken=t=>!Object.values(TOKENS).some(x=>x.address===t.address);
@@ -40,7 +41,7 @@ export function quoteFee(base,referrer=ZERO,carry=0n){
 }
 export function inputBreakdown(o,part) {
  const rem=o.remaining??o.amountIn;
- const outputFee=o.quoteFee&&o.from.address===TOKENS.CCT.address;
+ const outputFee=o.quoteFee&&requireSettlement(o.from.address,o.to.address)===o.to.address;
  const asset=o.quoteFee?(outputFee?o.to:o.from):o.from;
  const f=!o.quoteFee?fees(o,part,rem):outputFee?{net:part,fee:null,outputFee}:
   {...quoteFee(part,o.referrer,o.feeCarry),net:part-quoteFee(part,o.referrer,o.feeCarry).fee};

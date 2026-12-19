@@ -1,8 +1,20 @@
 # QKSwap 限价交易 V2
 
-[打开主网 DApp](https://bu-qi.github.io/qkswap-limit-pages/v2/) · [全部挂单统计](https://bu-qi.github.io/qkswap-limit-pages/v2/stats/) · [无钱包模拟](https://bu-qi.github.io/qkswap-limit-pages/v2/demo/) · [查看已验证源码](https://scan.qki.dev/address/0xB85d22Cc24c906F88631c4FdDA608e1E52Ea6962?tab=contract) · [部署交易](https://scan.qki.dev/tx/0xda799b4bbf5bcc4ac5f2274e4f253d065aaa98b004cec713b76f5b2efbc209f7)
+[打开主网 DApp](https://bu-qi.github.io/qkswap-limit-pages/v2/) · [全部挂单统计](https://bu-qi.github.io/qkswap-limit-pages/v2/stats/) · [无钱包模拟](https://bu-qi.github.io/qkswap-limit-pages/v2/demo/) · [普通旧合约源码](https://scan.qki.dev/address/0xB85d22Cc24c906F88631c4FdDA608e1E52Ea6962?tab=contract) · [普通旧合约部署交易](https://scan.qki.dev/tx/0xda799b4bbf5bcc4ac5f2274e4f253d065aaa98b004cec713b76f5b2efbc209f7)
 
 独立的 QKI 限价工具，直接使用 QKSwap V2 交易池。请在支持 EIP-1193 的 DApp 钱包中选择 QKI 网络。不要向合约直接转入资产。演示页使用虚拟余额、合成价格和示例邀请人，不会请求钱包签名。
+
+## 新挂单与邀请奖励
+
+[通用合约源码](./contracts/QKSwapUnifiedOrders.sol) · [部署记录](./deployments/qki-unified.json) · [部署交易](https://scan.qki.dev/tx/0x36bd085664ef7b3b1582c356bed29b1c2b98aa94004a215cde7bcc644458f9f9) · [通用限价统计](https://bu-qi.github.io/qkswap-limit-pages/v2/stats/?book=unified)
+
+主网页新单使用 [`0xB29FfAFa6cE607CBF6B5b333a73c186e571F0e0f`](https://scan.qki.dev/address/0xB29FfAFa6cE607CBF6B5b333a73c186e571F0e0f)。部署区块为 38396813，部署费为 0.7484692 QKI。合约未经独立安全审计。
+
+- 新单只支持含 USDT 或 WQKI 的 QKSwap 直连池。两者互换时，买卖两个方向都用 USDT 结算服务费与邀请奖励。原生 QKI 须先包装。
+- 支付结算币时，服务费从支付总额扣除。收到结算币时，服务费从池子转出的结算币扣除。限价按钱包净到账量检查。
+- 成交服务费共 1%。有邀请人时，计费金额的 0.2% 记给邀请人，0.8% 记给平台。无邀请人时平台收取 1%。按每张订单累计计费并向下取整。结算金额为 100 USDT 且有邀请人时，邀请人可领 0.2 USDT，平台可领 0.8 USDT。
+- 用收款钱包在邀请奖励中按合约、币种分别领取，领取交易需要 QKI 支付网络费。原 CCT 奖励仍在原合约。普通旧单继续按原规则即时分账。三个合约的订单、授权、奖励各自独立，不会自动搬迁或重复领取。
+- 页面切换不会关闭链上旧合约。请刷新主网页，核对授权对象和金额。只给本次挂单所需的额度，并自行检查代币地址、交易池和转账税。
 
 ## 选择读取节点
 
@@ -10,7 +22,7 @@
 
 ## CCT 自定义价格
 
-CCT 与 USDT、WQKI 的新单使用 [专用合约](./contracts/QKSwapQuoteFeeOrders.sol) `0x8d11F262263Ef19de5E9311e21CD0D6Ca0cF5915`。[CCT 合约验证源码](https://scan.qki.dev/address/0x8d11F262263Ef19de5E9311e21CD0D6Ca0cF5915?tab=contract) · [分账与领取](./quote-fees/README.md) · [新版挂单统计](https://bu-qi.github.io/qkswap-limit-pages/v2/stats/?book=cct)
+此前 CCT 与 USDT、WQKI 的专用订单使用 [专用合约](./contracts/QKSwapQuoteFeeOrders.sol) `0x8d11F262263Ef19de5E9311e21CD0D6Ca0cF5915`。[CCT 合约验证源码](https://scan.qki.dev/address/0x8d11F262263Ef19de5E9311e21CD0D6Ca0cF5915?tab=contract) · [分账与领取](./quote-fees/README.md) · [CCT 旧单统计](https://bu-qi.github.io/qkswap-limit-pages/v2/stats/?book=cct)
 
 - **当前池价（未扣费）** 是兑换之前的储备比，与 K 线口径一致。只填价格也可以先看当前池价。
 - **限价对应池价（未扣费）** 根据净限价、交易数量、当前输入储备、1% 服务费、0.3% 池费及可估算的转账税，反推交易之前的池子储备比。开启拆单后，分别计算整单与最小拆单。买入 CCT 支付 USDT 时看上限，卖出 CCT 换 USDT 时看下限。
@@ -18,7 +30,7 @@ CCT 与 USDT、WQKI 的新单使用 [专用合约](./contracts/QKSwapQuoteFeeOrd
 - 页面按最小单位反推池子需提供的输出，包含拆单计费余数。未连接卖方钱包或无法核实税率时，只显示标注“未计 CCT 税”的参考值。动态税率和结算可能改变池子，估算不保证成交。成交合约仍然校验钱包实收。
 - 专用合约买入时从支付预算扣费，卖出时从池子转出的 USDT 或 WQKI 扣费。在“邀请奖励”中用收款地址分别领取。普通合约的原有挂单继续按原规则处理，新旧合约分别授权。
 
-## 普通合约主网信息
+## 普通旧合约主网信息
 
 | 参数 | 值 |
 | --- | --- |
@@ -32,8 +44,8 @@ CCT 与 USDT、WQKI 的新单使用 [专用合约](./contracts/QKSwapQuoteFeeOrd
 
 ## 用户操作
 
-1. 在“交易”中选择卖出和买入代币。仅支持有直接交易池的 ERC-20 类代币，包括 WQKI。原生 QKI 需先包装为 WQKI。自定义代币务必核对地址。
-2. 数量为卖出总量。CCT 专用卖单从输出扣费，其他订单从输入扣费。WQKI、CCT、LUC 与 USDT 交易时，两个方向都用每枚多少 USDT 填写限价。其他交易对仍按每卖出 1 单位最少实际收到的买入代币数量报价。
+1. 在“交易”中选择卖出和买入代币。新单限包含 USDT 或 WQKI 的直接交易池。原生 QKI 需先包装为 WQKI。自定义代币务必核对地址。
+2. 数量为卖出总量。新单在 USDT 或 WQKI 一侧扣服务费。WQKI、CCT、LUC 与 USDT 交易时，两个方向都用每枚多少 USDT 填写限价。其他交易对仍按每卖出 1 单位最少实际收到的买入代币数量报价。
 3. 打开自动拆单并选择最大笔数。选择 5 笔时每笔至少为总量的五分之一，最小数量按代币最小单位向上取整。整笔可行时优先整笔。余额、授权或深度不足时，只尝试满足限价且不留过小尾单的数量。
 4. 可从“邀请”复制个人链接。链接中的 ref 参数会显示在挂单确认页，邀请人随订单固定。用户可以改填或清空，不允许下单地址自邀。
 5. 同一钱包可为同一交易对设置不同限价，逐笔签名挂单。确认框会合计同一卖出币种的有效订单和本次新增数量，每笔订单仍有独立的最低到账量、到期时间和撤单入口。
@@ -49,7 +61,7 @@ CCT 与 USDT、WQKI 的新单使用 [专用合约](./contracts/QKSwapQuoteFeeOrd
 
 ## 全部挂单统计
 
-手机端点底部的“统计”，电脑端点“挂单统计”。这是公开的只读页面，不需要连接钱包。可切换新版 CCT 和旧版限价合约。每个页面从对应合约的部署区块开始读取所有钱包的挂单、成交和撤单事件。页面在前台每 30 秒刷新，查看详情时保留所选区块的快照。支持手动刷新。
+手机端点底部的“统计”，电脑端点“挂单统计”。这是公开的只读页面，不需要连接钱包。可切换通用限价、CCT 旧单和普通旧单。每个页面从对应合约的部署区块开始读取所有钱包的挂单、成交和撤单事件。页面在前台每 30 秒刷新，查看详情时保留所选区块的快照。支持手动刷新。
 
 - “待成交”列出还有效的未成交、部分成交订单。按卖出币种累加剩余数量，撤单和到期的剩余部分不计入。“全部挂单”保留所有历史订单，按订单 ID 统计。每次拆单分别计入成交次数。
 - 顶部是全局统计。可按交易对、状态、钱包、订单 ID、交易哈希等筛选列表，并导出筛选后的全部记录为 CSV。点“分币统计与费用”可查看成交量和费用分配。服务费取自链上事件，转账税可能降低收款方实收。
@@ -59,7 +71,7 @@ CCT 与 USDT、WQKI 的新单使用 [专用合约](./contracts/QKSwapQuoteFeeOrd
 ## 多笔订单与授权管理
 
 - 在交易页点“授权管理”或在订单详情点“管理授权”，可核对余额、已占用数量和可复用授权。可用数量为钱包余额减去所有同币种有效挂单的未成交余量，包含买入不同代币的订单。页面按这个数计算百分比和“全部”。挂单只在页面预留数量，钱包仍能转走资产。
-- 举例来说，旧单剩 20 WQKI，再挂 30 WQKI，合计需要 50 WQKI 授权。现有额度足够就直接签新挂单。需要多挂几单时，可在确认框展开“预留后续挂单额度”，手填有限的总额，最高为当时钱包余额。留空按需要合计，不会主动申请无限额度。
+- 举例来说，通用合约已有订单剩 20 WQKI，再挂 30 WQKI，同一合约合计需要 50 WQKI 授权。其他合约占用的余额也会计入可用量计算，授权额度不能跨合约复用。现有额度足够就直接签新挂单。需要多挂几单时，可在确认框展开“预留后续挂单额度”，手填有限的总额，最高为当时钱包余额。留空按需要合计，不会主动申请无限额度。
 - 非零额度不足时先清零再设置新总额，每次都需要钱包确认并支付 Gas。清零期间，未成交订单暂时无法执行。如果中止，可在“授权管理”使用“仅补足原单授权”，无需再挂单。已签名但尚未确认的交易请先等回执。
 - 读取余额、授权和有效订单时使用同一区块。签名前重新核对，清零后再计算。部分成交减少剩余需求，撤单或到期释放页面预留的数量。若出现新增需求、额度或余额异常，需刷新后再确认。多设备并发操作不能保证原子性，建议等上一笔确认后再下单。
 - 普通合约的服务费按卖出代币收取 1%。展开“服务费”可看 WQKI、USDT 和 LUC 的参考等值，卖出币种本身使用原始扣款金额。等值按同一区块的直连池储备比例计算，不计代币税、兑换费或价格影响，不能据此推算实际可兑换数量。报价缺失不影响成交规则。
@@ -88,7 +100,7 @@ CCT 与 USDT、WQKI 的新单使用 [专用合约](./contracts/QKSwapQuoteFeeOrd
 - 合约按累计成交量向下取整后求差，降低拆分对收费的影响。最低到账按本笔卖出占总量的比例向上取整。实收不足、额外扣减用户余额、剩余量不匹配或订单已撤销时全笔回滚。回滚的链上交易仍消耗 Gas。
 - 订单条款由哈希绑定，合约只保存剩余量或终态。用户钱包 A 签名授权、挂单、撤单，执行钱包 B 只提交成交。合约没有代管提现、任意路由、升级或修改收款地址的入口。
 - 后端按新区块进行精确调用模拟。优先整单，再在可用范围内做有限次试算。非单调税费或极低精度可能使试算错过可行数量。成交依赖链、钱包余额、代币行为、执行服务和 Gas 预算，不能保证一定成交。
-- 当前执行配置为 400 Gwei，单笔最多 0.25 QKI，每个北京时间自然日最多 5 QKI。签名前按 Gas 上限检查，确认后按实际消耗统计，失败消耗也计入。两个限价合约的所有用户共享每日额度。部署费和用户钱包自身 Gas 另计。预算不足或上一笔交易状态不确定时暂停发送。
+- 当前执行配置为 400 Gwei 起，最高 2000 Gwei，单笔最多 0.6 QKI，每个北京时间自然日最多 5 QKI。签名前按 Gas 上限检查，确认后按实际消耗统计，失败消耗也计入。三个限价合约的所有用户共享每日额度。部署费和用户钱包自身 Gas 另计。预算不足或上一笔交易状态不确定时暂停发送。
 - 公开挂单可能被用于消耗执行钱包 Gas。平台应监控小额订单、余额、失败率和代币风险。收款、执行人及工厂在合约创建时固定。源码验证仅证明匹配，尚未经过独立安全审计。
 
 ## 复现构建
@@ -104,11 +116,13 @@ npm test
 node scripts/build-page.mjs --verified
 ```
 
-模拟页生成到 `web/docs/index.html`。使用 `--verified` 生成主网页 `web/release/index.html` 和统计页 `web/release/stats/index.html`。对应的 Pages 发布路径分别为 `demo/index.html`、`index.html` 和 `stats/index.html`。主网版本从 `deployments/qki.json` 和 `deployments/qki-quote-fees.json` 读取参数，签名前核验钱包链 ID、地址与运行代码哈希。
+模拟页生成到 `web/docs/index.html`。使用 `--verified` 生成主网页 `web/release/index.html` 和统计页 `web/release/stats/index.html`。对应的 Pages 发布路径分别为 `demo/index.html`、`index.html` 和 `stats/index.html`。主网版本从 `deployments/qki-unified.json`、`deployments/qki.json` 和 `deployments/qki-quote-fees.json` 读取参数，签名前核验钱包链 ID、地址与运行代码哈希。
 
-合约使用 Solidity 0.8.30+commit.73712a01、Istanbul、viaIR、200 次优化。检查 `contracts/QKSwapLimitOrders.sol` 和 `artifacts/standard-input.json`。构造参数依次为 Factory、执行钱包、平台收款地址。重新编译时须保留源文件相对路径。
+合约使用 Solidity 0.8.30+commit.73712a01、Istanbul、viaIR、200 次优化。通用合约以 `contracts/QKSwapUnifiedOrders.sol` 为唯一源文件，构造参数依次为 Factory、执行钱包、平台收款地址、USDT 和 WQKI，见 `scripts/pin-unified.mjs`。普通旧合约请检查 `contracts/QKSwapLimitOrders.sol` 和 `artifacts/standard-input.json`。构造参数依次为 Factory、执行钱包、平台收款地址。重新编译时须保留源文件相对路径。
 
 ## 运行维护
+
+本仓库提供单合约执行示例。主网页所用的三合约执行服务另外维护，切勿为同一个执行钱包并行启动多个执行服务。
 
 `lib/order-watcher.mjs` 处理事件同步、重组、模拟、待确认交易及费用核算。`lib/search.mjs` 与模拟页共享数量搜索逻辑。`watch.mjs` 是入口，`systemd/` 提供服务样例。配置模板默认禁止广播。模板中无密钥、密码、私有节点或签名。运行时配置、加密钱包、口令和交易日志只能存放在仓库以外。
 

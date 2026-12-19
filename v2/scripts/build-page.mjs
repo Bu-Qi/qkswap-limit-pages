@@ -1,5 +1,6 @@
 import {rpcNodes} from "../web/src/read-node.js";
 import {quoteRelease} from "./pin-quote-fees.mjs";
+import {unifiedRelease,unifiedTemplate} from "./pin-unified.mjs";
 import {createRequire} from "node:module";
 import {mkdirSync,writeFileSync,readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
@@ -34,13 +35,18 @@ if(mode==="--verified"){
  config={contractAddress:"0x0000000000000000000000000000000000000000",executor:null,deploymentBlock:0,runtimeHash:"0x"};
 }
 const quote=demo?null:quoteRelease();
+const unified=demo?null:mode==="--test-build"?{abi:(await unifiedTemplate()).abi,config:{}}:await unifiedRelease();
+if(!demo&&mode!=="--test-build"){
+ if(!quote||unified.config.executor!==config.executor||new Set([config.contractAddress,quote.config.contractAddress,unified.config.contractAddress]).size!==3)
+  throw Error("Expected three different books with a common executor");
+}
 if(quote&&(quote.config.chainId!==Number(CHAIN_ID)||quote.config.executor!==config.executor&&mode!=="--test-build"||
    quote.config.factory!==FACTORY||quote.config.treasury!==TREASURY))throw Error("Quote-fee deployment does not match release");
 const {outputFiles}=await build({entryPoints:[resolve(base,"src/app.js")],bundle:true,loader:{".png":"dataurl",".jpg":"dataurl"},minify:true,write:false,format:"iife",target:"es2022",legalComments:"inline",
  plugins:[{name:"mode",setup(b){
   b.onResolve({filter:/^build:desk$/},()=>({path:resolve(base,demo?"src/demo.js":"src/live.js")}));
   b.onResolve({filter:/^build:deployment$/},()=>({path:"config",namespace:"pinned"}));
-  b.onLoad({filter:/.*/,namespace:"pinned"},()=>({contents:"export const config="+JSON.stringify(config)+";export const abi="+JSON.stringify(artifact.abi)+";export const quoteRelease="+JSON.stringify(quote&&{config:quote.config,abi:quote.abi})+";"}));
+  b.onLoad({filter:/.*/,namespace:"pinned"},()=>({contents:"export const config="+JSON.stringify(config)+";export const abi="+JSON.stringify(artifact.abi)+";export const quoteRelease="+JSON.stringify(quote&&{config:quote.config,abi:quote.abi})+";export const unifiedRelease="+JSON.stringify(unified)+";"}));
  }}]});
 const code=outputFiles[0].text.replace(/<\/script/gi,"<\\/script");
 if(mode==="--test-build"){
@@ -71,7 +77,8 @@ if(!demo){
  const manifest={...config,chainId:Number(CHAIN_ID)};
  const readAbi=abi=>abi.filter(i=>i.type==="event"&&["OrderPlaced","OrderFilled","OrderCancelled"].includes(i.name)||i.type==="error"||["state","fillOrder"].includes(i.name));
  const books=[{id:"legacy",label:"旧版限价",manifest,abi:readAbi(artifact.abi)}];
- if(quote)books.unshift({id:"cct",label:"新版 CCT",manifest:{...quote.config,quoteFee:true},abi:readAbi(quote.abi)});
+ if(quote)books.unshift({id:"cct",label:"CCT 旧单",manifest:{...quote.config,quoteFee:true},abi:readAbi(quote.abi)});
+ books.unshift({id:"unified",label:"通用限价",manifest:{...unified.config,quoteFee:true,unified:true},abi:readAbi(unified.abi)});
  const result=await build({entryPoints:[resolve(base,"src/stats.js")],bundle:true,minify:true,write:false,format:"iife",target:"es2022",
   loader:{".png":"dataurl",".jpg":"dataurl"},legalComments:"inline",plugins:[{name:"stats",setup(b){
    b.onResolve({filter:/^build:stats$/},()=>({path:"stats",namespace:"public"}));

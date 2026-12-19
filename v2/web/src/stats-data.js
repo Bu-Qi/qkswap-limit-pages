@@ -1,5 +1,5 @@
 import {units,priceOf,pricePair,unitPrice} from "./domain.js";
-import {cctFeeToken} from "./books.js";
+import {cctFeeToken,settlementToken} from "./books.js";
 
 export const labels={all:"全部挂单",open:"待成交",waiting:"未成交",partial:"部分成交",filled:"已成交",cancelled:"已撤单",expired:"已到期"};
 export const matches=(o,key)=>key==="all"||key===o.status||(key==="open"&&o.active);
@@ -20,7 +20,7 @@ export function fmtTime(t){
 
 // An order may be filled several times before cancellation or expiry.
 // Keep the unsold portion of closed orders separate from the live book.
-export function project(events,now,quoteFee=false){
+export function project(events,now,quoteFee=false,unified=false){
  const map=new Map(),seen=new Map();
  for(const e of [...events].sort((a,b)=>a.block-b.block||a.index-b.index)){
   const key=e.block+"/"+e.index;
@@ -32,8 +32,9 @@ export function project(events,now,quoteFee=false){
   seen.set(key,e);
   if(e.kind==="OrderPlaced"){
    if(map.has(e.id))throw Error("挂单编号重复");
-   const feeToken=quoteFee?cctFeeToken(e.order.tokenIn,e.order.tokenOut):e.order.tokenIn;
-   if(!feeToken)throw Error("新版 CCT 交易对不匹配");
+   const resolve=unified?settlementToken:cctFeeToken;
+   const feeToken=quoteFee?resolve(e.order.tokenIn,e.order.tokenOut):e.order.tokenIn;
+   if(!feeToken)throw Error("交易对与结算规则不匹配");
    map.set(e.id,{...e.order,id:e.id,quoteFee,feeToken,placed:e,remaining:e.order.amountIn,sold:0n,received:0n,
     fee:0n,reward:0n,deadline:Number(e.order.deadline),fills:[],cancel:null});
    continue;
