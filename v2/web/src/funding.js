@@ -1,6 +1,7 @@
 import {amountOf,unexpired,approvalSteps} from "./domain.js";
 
 const pos=x=>x>0n?x:0n;
+export const MAX_ALLOWANCE=(1n<<256n)-1n;
 
 // One allowance per owner, token and limit contract, shared by all prices,
 // buy assets and partial fills. These are soft reservations, not an escrow.
@@ -23,13 +24,23 @@ export function reviewFunding(f,amount,asset,value=""){
  const cap=value.trim()?amountOf(value.trim(),asset.decimals):null;
  return planFunding(f,amount,cap);
 }
+// Only an explicit maximum plan for a new order can exceed the wallet balance.
+// The order amount and existing reservations must still be fully covered.
+export function maximumFunding(f,amount){
+ if(!(amount>0n)||!f.book)throw Error("请先核对新挂单与授权合约");
+ const plan=planFunding(f,amount);
+ if(!plan.steps.length)return plan;
+ return {...plan,maximum:true,target:MAX_ALLOWANCE,steps:approvalSteps(f.allowance,MAX_ALLOWANCE)};
+}
 // Validate again at signing time. A fill before a zero-reset can shrink
 // both remaining orders and allowance. Never increase the confirmed cap.
 export function recheck(f,review,afterReset=false){
  if(f.token!==review.token||f.owner!==review.owner)throw Error("钱包或卖出币种已变化，请重新检查");
+ if(f.book!==review.book)throw Error("授权合约已变化，请重新检查");
  if(f.reserved+review.amount>review.required)throw Error("新增了同币种挂单，请重新确认授权总额");
  if(afterReset&&f.allowance!==0n)throw Error("旧授权未清零或已变化，请刷新");
- const p=planFunding(f,review.amount,review.custom?review.target:null);
+ if(review.maximum&&(review.target!==MAX_ALLOWANCE||review.custom))throw Error("请重新核对最大授权");
+ const p=review.maximum?maximumFunding(f,review.amount):planFunding(f,review.amount,review.custom?review.target:null);
  if(p.target>review.target||p.steps.length>review.steps.length)
   throw Error("授权状态已变化，请刷新后重新确认");
  return p;

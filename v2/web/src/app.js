@@ -6,7 +6,7 @@ import {TOKENS,buildTerms,units,ceil,fees,amountOf,percent,priceOf,unitPrice,cha
 import {createChart} from "./chart.js";
 import {mountNodes} from "./node-controls.js";
 import {customToken,parseTax} from "./pricing.js";
-import {planFunding,reviewFunding} from "./funding.js";
+import {planFunding,reviewFunding,maximumFunding,MAX_ALLOWANCE} from "./funding.js";
 import {referencePools,feeEstimates} from "./fee-values.js";
 import {settlementToken,requireSettlement} from "./books.js";
 import {quoteView,diagnosticView,cctSpotLine,cctPair,cctPriceHint} from "./quote-view.js";
@@ -189,25 +189,29 @@ function feeReferences(o,pools=feeMarkets){
   feeEstimates(fee,pools).map(r=>row(r.asset.symbol,r.value)).join("")+
   '<small>按直连池现价折算，未扣转账税、兑换费和价格影响。仅收 '+escape(o.from.symbol)+'，不另扣其他代币。</small></div>';
 }
+const allowanceLabel=(n,t)=>n===MAX_ALLOWANCE?"最大授权":n>(1n<<128n)-1n?
+ Number(units(n,t.decimals)).toExponential(5)+" "+t.symbol+"（超大额度）":label(n,t);
 function renderFunding(){
  $("funding").hidden=!desk.account;
  $("funding").classList.toggle("short",!!funding?.shortfall);
  const status=!funding?"重新读取授权":funding.shortfall?"原单授权缺口 "+shortVal(funding.shortfall,from):
-  funding.count?funding.count+" 笔挂单占用 "+shortVal(funding.reserved,from):"剩余授权 "+shortVal(funding.allowance,from);
+  funding.count?funding.count+" 笔挂单占用 "+shortVal(funding.reserved,from):
+  funding.allowance===MAX_ALLOWANCE?"已最大授权":funding.allowance>(1n<<128n)-1n?"已授权超大额度":"剩余授权 "+shortVal(funding.allowance,from);
  txt("reserved",status+" "+from.symbol);
  $("feeRefs").hidden=$("feeDetails").hidden||!terms;
  $("feeRefs").innerHTML=terms?feeReferences({...terms,from,to}):"";
 }
 function fundingRows(f,a){
  return row("钱包余额",label(f.walletBalance??f.balance,a))+(f.otherReserved?row("其他合约预留",label(f.otherReserved,a)):"")+row(f.count+" 笔有效挂单",label(f.reserved,a))+
-  row("还可挂单",label(f.free,a))+row("当前授权",label(f.allowance,a))+
-  (f.shortfall?row("旧单授权缺口",label(f.shortfall,a)):row("未占用授权",label(f.unused,a)));
+  row("还可挂单",label(f.free,a))+row("当前授权",allowanceLabel(f.allowance,a))+
+  (f.shortfall?row("旧单授权缺口",label(f.shortfall,a)):f.allowance===MAX_ALLOWANCE?"":row("未占用授权",allowanceLabel(f.unused,a)));
 }
 function signatureInfo(plan,a){
  if(!plan.steps.length)return '<div class="positive">现有授权足够，无需再次授权。</div>';
- return row("新授权总额",label(plan.target,a))+
+ return row("新授权总额",allowanceLabel(plan.target,a))+
+  (plan.maximum?'<div class="maxNotice">授权对象为通用限价合约。最大授权覆盖当前和以后转入的 '+escape(a.symbol)+'，额度远超本单所需。即使取消挂单签名、撤单或到期，授权仍会保留。可在「授权管理」中撤销。</div>':"")+
   (plan.steps.length===2?'<div class="caution">需先清零，再授权新总额。期间原单暂时无法成交。如果中途退出，请在授权管理中补足额度。</div>':
-  '<div class="positive">只需一次授权，后续挂单可复用剩余额度。</div>');
+  '<div class="positive">授权后单独确认挂单，剩余额度可复用。</div>');
 }
 async function manageFunding(a,address){
  if(loading||!desk.account)return;
@@ -224,7 +228,18 @@ async function manageFunding(a,address){
   (demo?"":row("代币合约",a.address)+row("授权对象",chosen))+
   (canRestore?signatureInfo(plan,a)+btn("restore",demo?"模拟补足原单授权":"仅补足原单授权"):
    f.balance<f.reserved?'<div class="caution">钱包余额不足以覆盖原单，请先核对剩余数量。</div>':
-   '<div class="positive">当前授权已覆盖现有挂单。</div>');
+   '<div class="positive">当前授权已覆盖现有挂单。</div>')+
+  (!demo&&chosen===desk.contract&&f.allowance>0n?btn("revokeApproval","撤销此币种授权","secondary"):"");
+ if($("revokeApproval"))$("revokeApproval").onclick=()=>{
+  modal("撤销 "+a.symbol+" 授权",row("钱包地址",f.owner)+row("代币合约",a.address)+row("授权对象",chosen)+
+   row("当前授权",allowanceLabel(f.allowance,a))+row("新授权","0 "+a.symbol)+
+   '<p>仅清零该代币对通用限价合约的授权，需支付网络费。已有挂单不会被撤掉，在重新授权前无法成交。重新授权后，未过期的挂单仍可能成交。</p>'+
+   btn("confirmRevoke","在钱包确认撤销授权"));
+  $("confirmRevoke").onclick=()=>busy(async()=>{
+   await desk.revoke(a,f);
+   close();log(a.symbol+" 授权已清零");await refresh();
+  });
+ };
  if(canRestore)$("restore").onclick=()=>busy(async()=>{
   close();
   try{await desk.restore(a,plan,log);log("已核对原单授权，未新增挂单")}
@@ -242,25 +257,43 @@ async function reviewOrder(o,button){
   const f=await desk.funding(o.from,o.to);
   if(!el.isConnected||!$("modal").open)return;
   const initial=planFunding(f,o.amountIn);
+  if(!demo&&(f.book!==desk.contract||f.owner!==desk.account||f.token!==o.from.address))throw Error("授权对象或钱包已变化，请重新核对");
+  const offerMax=!demo&&initial.steps.length>0;
+  const allowCustom=f.allowance<f.balance && initial.required<f.balance;
+  const choices=[...(offerMax?[["maximum","最大授权"]]:[]),["exact","按需授权"],...(allowCustom?[["custom","自定额度"]]:[])];
+  let mode=offerMax?"maximum":"exact";
   el.innerHTML=row("原单剩余",label(f.reserved,o.from))+row("本次新增",label(o.amountIn,o.from))+
-   row("合计需要",label(initial.required,o.from))+row("当前授权",label(f.allowance,o.from))+
-   (f.allowance<f.balance && initial.required<f.balance?'<details><summary>预留后续挂单额度（可选）</summary>'+
-   '<label for="authCap">自定授权总额，含已有挂单和本次订单</label><input id="authCap" autocomplete="off" inputmode="decimal" maxlength="64" class="field" placeholder="留空按合计需要授权">'+
-   '<small>最高 '+escape(label(f.balance,o.from))+'。预留额度不会自动挂单，可在钱包中撤销。</small></details>':"")+
-   '<div id="signSteps"></div>';
+   row("合计需要",label(initial.required,o.from))+row("当前授权",allowanceLabel(f.allowance,o.from))+
+   (offerMax?row("授权对象",f.book):"")+
+   (choices.length>1?'<div role="group" aria-label="授权方式" class="approvalModes">'+
+    choices.map(([id,title])=>'<button type="button" id="auth-'+id+'" aria-pressed="'+(mode===id)+'">'+title+'</button>').join("")+'</div>':"")+
+   (allowCustom?'<div id="customApproval" hidden><label for="authCap">自定授权总额，含已有挂单和本次订单</label>'+
+    '<input id="authCap" autocomplete="off" inputmode="decimal" maxlength="64" class="field" placeholder="输入授权总额">'+
+    '<small>最多 '+escape(label(f.balance,o.from))+'。如要降低已有授权，请先在授权管理中撤销。</small></div>':"")+
+   '<div id="signSteps" aria-live="polite"></div>';
   const input=$("authCap"),steps=$("signSteps");
   const calculate=()=>{
    try{
-    const plan=reviewFunding(f,o.amountIn,o.from,input?.value);
-    if(plan.custom&&plan.target<f.allowance)throw Error("当前授权已更高。降低授权请在钱包里操作。");
+    if(mode==="custom"&&!input.value.trim())throw Error("请输入自定授权总额");
+    const plan=mode==="maximum"?maximumFunding(f,o.amountIn):
+     reviewFunding(f,o.amountIn,o.from,mode==="custom"?input.value:"");
+    if(plan.custom&&plan.target<f.allowance)throw Error("当前授权已更高。降低授权请先撤销原额度。");
     button.plan=plan;
     steps.innerHTML=signatureInfo(plan,o.from);
     button.disabled=false;
-    button.textContent=demo?"确认模拟挂单":plan.steps.length===2?"清零、授权并挂单":plan.steps.length?"授权并挂单":"仅确认挂单";
+    const prefix=plan.steps.length===2?"先清零，再":"";
+    button.textContent=demo?"确认模拟挂单":!plan.steps.length?"仅确认挂单":
+     prefix+(plan.maximum?"最大授权并挂单":"授权并挂单");
    }catch(e){
     button.plan=null;button.disabled=true;
     steps.innerHTML='<span class="errorText">'+escape(e.message)+'</span>';
    }
+  };
+  if(choices.length>1)for(const [id] of choices)$("auth-"+id).onclick=()=>{
+   mode=id;
+   for(const [key] of choices)$("auth-"+key).setAttribute("aria-pressed",String(key===mode));
+   if(input)$("customApproval").hidden=mode!=="custom";
+   calculate();
   };
   if(input)input.oninput=calculate;
   calculate();
@@ -370,7 +403,7 @@ function explain(){
  const cctHelp=cctPair(from,to)?'<b>CCT 价格怎么算？</b><p>'+escape(cctPriceHint(from,to))+'池价取交易前的储备比例。未扣费价按本笔数量试算，已经考虑交易对池价的影响。预计净价还计入 CCT 转账税、0.3% 池费和 1% 服务费。限价对应池价由你填的净限价反推。</p>'+
   (from.address===TOKENS.CCT.address&&to.address===TOKENS.USDT.address?'<p>举例，卖出 1,000 CCT，未扣费均价为 0.015 USDT。若最终收到 10.5 USDT，每枚实收 10.5 ÷ 1,000 = 0.0105 USDT，较未扣费价低 30%。差幅随数量、池子深度和税率变化。</p>':"")+
   '<p>卖出时按钱包地址查税，买入时按池子地址查税。动态税率可能变化。若无法核实，页面保留未扣费参考价，预计净价显示为横线。</p>':"";
- modal("交易与费用说明",cctHelp+'<b>USDT 计价</b><p>页面按 USDT 计价时，买卖都填每枚的 USDT 价格。买入填最高买价，按支付总额除以实际到账数量计算。卖出填最低卖价，按实际到账 USDT 除以卖出总量计算。两种价格都包含服务费和代币税的影响。最低到账按代币最小单位向上取整。</p><b>按实际到账判断限价</b><p>卖出数量含服务费。每次成交，钱包实际收到的买入代币都要达到该笔限价。池内价格仅供参考，兑换手续费、代币税与价格影响都会改变实际到手数量。</p><b>如何看触发池价</b><p>比较的是同一交易池的价格。预计实收价按本笔卖出总量计算，已扣服务费、池内费用和可估算的代币税。金色虚线对应最小可拆单或整笔的预计触发池价。池子深度或税率变化后需重新试算。</p><b>代币税</b><p>LUC 额外扣款可能使合约无法执行。自定义税率只用于本页试算，不会改变合约限价或授权金额。</p><b>仅在成交时扣费</b><p>主网新单需包含 USDT 或 WQKI，两者互换用 USDT 结算。买入时从支付预算扣费，卖出时从池子转出的结算币扣费。邀请奖励按结算币累计，由本人分币领取。历史奖励保留在原合约，普通旧单仍按卖出币直接分账。旧单的例子：卖出 1,000 个代币时，服务费为 10 个。有邀请人时平台得 8 个，邀请人得 2 个，剩余 990 个直接从钱包转给池子。没有邀请人时平台得 10 个。转账税可能减少各方实收。</p><b>自动拆单</b><p>优先尝试整单。整单不满足限价时，寻找符合限价的部分。最多 5 笔代表每笔至少卖出总量的五分之一。余量小于最小单笔时不会强行成交。</p><b>多笔挂单和授权</b><p>可按不同价格分别挂单。同一合约中卖出同一代币的订单共享授权。新旧合约的授权分开，但占用同一钱包余额，可用余额会减去未成交余量。默认只申请新旧订单合计需要的额度，也可在确认时填写有限的授权总额。授权不足时先清零再重设，期间原单暂停成交。中途取消可用授权管理补足。旧合约的手续费折算金额只供参考。</p><b>撤单</b><p>资金保留在钱包。实盘由下单钱包支付授权、挂单及撤单 Gas，执行钱包支付成交 Gas。撤单仅取消剩余数量，代币授权需在钱包单独撤销。到价后仍受可用余额、网络与池子深度影响。</p>'+(demo?"":row("平台收款",TREASURY)+row("限价合约",contractFor())));
+ modal("交易与费用说明",cctHelp+'<b>USDT 计价</b><p>页面按 USDT 计价时，买卖都填每枚的 USDT 价格。买入填最高买价，按支付总额除以实际到账数量计算。卖出填最低卖价，按实际到账 USDT 除以卖出总量计算。两种价格都包含服务费和代币税的影响。最低到账按代币最小单位向上取整。</p><b>按实际到账判断限价</b><p>卖出数量含服务费。每次成交，钱包实际收到的买入代币都要达到该笔限价。池内价格仅供参考，兑换手续费、代币税与价格影响都会改变实际到手数量。</p><b>如何看触发池价</b><p>比较的是同一交易池的价格。预计实收价按本笔卖出总量计算，已扣服务费、池内费用和可估算的代币税。金色虚线对应最小可拆单或整笔的预计触发池价。池子深度或税率变化后需重新试算。</p><b>代币税</b><p>LUC 额外扣款可能使合约无法执行。自定义税率只用于本页试算，不会改变合约限价或授权金额。</p><b>仅在成交时扣费</b><p>主网新单需包含 USDT 或 WQKI，两者互换用 USDT 结算。买入时从支付预算扣费，卖出时从池子转出的结算币扣费。邀请奖励按结算币累计，由本人分币领取。历史奖励保留在原合约，普通旧单仍按卖出币直接分账。旧单的例子：卖出 1,000 个代币时，服务费为 10 个。有邀请人时平台得 8 个，邀请人得 2 个，剩余 990 个直接从钱包转给池子。没有邀请人时平台得 10 个。转账税可能减少各方实收。</p><b>自动拆单</b><p>优先尝试整单。整单不满足限价时，寻找符合限价的部分。最多 5 笔代表每笔至少卖出总量的五分之一。余量小于最小单笔时不会强行成交。</p><b>多笔挂单和授权</b><p>可按不同价格分别挂单。同一合约中卖出同一代币的订单共享授权。新旧合约的授权分开，但占用同一钱包余额，可用余额会减去未成交余量。主网新单的现有授权不足时，默认选择最大授权，也可以改为按需授权或自定额度。最大授权覆盖以后转入的同币种，撤单和到期后仍然有效，用户可在授权管理中撤销。授权不足时先清零再重设，期间原单暂停成交。中途取消可用授权管理补足。旧合约的手续费折算金额只供参考。</p><b>撤单</b><p>资金保留在钱包。实盘由下单钱包支付授权、挂单及撤单 Gas，执行钱包支付成交 Gas。撤单仅取消剩余数量，代币授权需单独撤销。到价后仍受可用余额、网络与池子深度影响。</p>'+(demo?"":row("平台收款",TREASURY)+row("限价合约",contractFor())));
 }
 async function invite(history=false){
  if(!desk.account){await connect();if(!desk.account)return}

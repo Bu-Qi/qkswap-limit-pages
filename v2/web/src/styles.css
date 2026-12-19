@@ -442,6 +442,12 @@ h2{font-size:1.2rem}
 .reviewFunding summary{cursor:pointer;color:var(--mint)}
 .reviewFunding label{display:block;margin:9px 0 6px;color:#c9d9e6}
 .reviewFunding input{font-size:1rem;padding:11px}
+.approvalModes{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0 6px}
+.approvalModes button{flex:1;min-height:42px;min-width:5em;padding:6px 2px;font-size:.82rem;border-radius:9px;border:1px solid #395162;color:#c9d9e6;background:#101b24}
+.approvalModes button[aria-pressed=true]{border-color:#48e3b6;background:#153c37;color:var(--mint);font-weight:600}
+.approvalModes #auth-maximum[aria-pressed=true]{border-color:var(--gold);color:#ffda93;background:#41321e}
+.maxNotice{margin:7px 0 10px;padding:10px;border-radius:9px;background:#382b1d;color:#ffda93;font-size:.82rem;line-height:1.6}
+#body #revokeApproval{color:var(--red);border-color:#74434c}
 #body .reviewFunding+.primary{margin-top:2px}
 #modal[open] .dialogTop{position:sticky;top:-22px;z-index:2;background:var(--card);padding-block:8px;margin-block:0 8px}
 @media(max-width:900px){#modal[open] .dialogTop{top:-12px;background:#121d29}.funding{padding-top:10px}}

@@ -4,7 +4,7 @@ import {Interface,keccak256,randomBytes,toQuantity,zeroPadValue} from "ethers";
 import {CHAIN_ID,FACTORY,TREASURY,TOKENS,addressOf,units,missedLimit} from "./domain.js";
 import {createReader,call,requirePair,limitABI,tokenABI,readToken,readableError} from "./chain.js";
 import {checkLucDebit,liveTax} from "./tax.js";
-import {coverage,planFunding,recheck} from "./funding.js";
+import {coverage,planFunding,recheck,MAX_ALLOWANCE} from "./funding.js";
 import {PoolHistory} from "./history.js";
 import {requireSettlement,acrossBooks} from "./books.js";
 import {quoteOrder} from "./pricing.js";
@@ -171,12 +171,15 @@ class Book {
  }
  async ensureFunding(asset,review,report){
   if(review.book!==this.contract)throw Error("授权合约已变化");
+  if(review.maximum&&(!this.unified||review.amount<=0n))throw Error("最大授权仅用于通用合约的新挂单");
   await this.guard();
   let snapshot=await this.funding(asset,review.height);
   let plan=recheck(snapshot,review);
   let cleared=false;
   const approve=async value=>{
-   report(value?"请确认授权总额 "+units(value,asset.decimals)+" "+asset.symbol:"请确认清零旧额度，完成下一次授权后原挂单可继续执行");
+   if(value===MAX_ALLOWANCE&&(!review.maximum||!this.unified))throw Error("请重新确认授权额度");
+   report(value===MAX_ALLOWANCE?"请在钱包确认 "+asset.symbol+" 最大授权（不限当前余额）":
+    value?"请确认授权总额 "+units(value,asset.decimals)+" "+asset.symbol:"请确认清零旧额度，完成下一次授权后原挂单可继续执行");
    const r=await this.submit(asset.address,tokenABI.encodeFunctionData("approve",[this.contract,value]));
    return BigInt(r.blockNumber);
   };
@@ -200,10 +203,22 @@ class Book {
   }
  }
  async restore(asset,review,report){
-  if(review.amount!==0n || !review.reserved || review.target!==review.reserved)throw Error("请重新核对原单授权");
+  if(review.maximum||review.amount!==0n || !review.reserved || review.target!==review.reserved)throw Error("请重新核对原单授权");
   return this.ensureFunding(asset,review,report);
  }
+ async revoke(asset,review){
+  if(!this.unified||review.book!==this.contract||review.owner!==this.account||review.token!==asset.address)
+   throw Error("请重新核对要撤销授权的账户、合约和代币");
+  await this.guard();
+  const getAllowance=async block=>(await call(this.rpc,tokenABI,asset.address,"allowance",[this.account,this.contract],block))[0];
+  const prior=await getAllowance("latest");
+  if(!prior)return;
+  if(prior!==review.allowance)throw Error("额度已变化，请刷新后再撤销");
+  const r=await this.submit(asset.address,tokenABI.encodeFunctionData("approve",[this.contract,0n]));
+  if(await getAllowance(r.blockNumber)!==0n)throw Error("未能确认授权已撤销，请在钱包核对");
+ }
  async place(o,from,to,duration,report,review){
+  let allowanceIncreased=false;
   try{
    await this.guard();
    if(!this.unified)throw Error("旧合约仅供处理历史订单");
@@ -223,13 +238,17 @@ class Book {
    review??=planFunding(await this.funding(from),o.amountIn);
    if(review.amount!==o.amountIn||review.owner!==o.maker||review.token!==o.tokenIn)throw Error("授权预览已变化，请刷新");
    const snapshot=await this.ensureFunding(from,review,report);
+   allowanceIncreased=snapshot.allowance>review.allowance;
    const head=await this.rpc("eth_getBlockByNumber",["latest",false]);
    if(BigInt(head.number)<snapshot.height||Math.abs(Number(BigInt(head.timestamp))-clock())>120)throw Error("节点时间异常");
    const order={...o,deadline:Number(BigInt(head.timestamp))+duration,salt:BigInt(toQuantity(randomBytes(16)))};
    report("请在钱包确认挂单");
    const receipt=await this.submit(this.contract,this.abi.encodeFunctionData("placeOrder",[order]));
    return {id:receipt.transactionHash};
-  }catch(e){throw Error(readableError(e))}
+  }catch(e){
+   const notice=allowanceIncreased?"授权已生效，挂单尚未确认。请先核对订单，若不再需要可在授权管理中撤销。":"";
+   throw Error(notice+readableError(e));
+  }
  }
  async cancel(o){
   if(o.maker!==this.account)throw Error("仅下单钱包可撤单");
@@ -338,6 +357,7 @@ export class Desk {
  inspect(o,...a){return this.byAddress(o.book).inspect(o,...a)}
  async funding(a,b,address){return (address?this.byAddress(address):this.pick(a,b)).funding(a)}
  restore(a,review,report){return this.byAddress(review.book).restore(a,review,report)}
+ revoke(a,review){return this.current.revoke(a,review)}
  async place(o,a,b,...p){return this.pick(a,b).place(o,a,b,...p)}
  cancel(o){return this.byAddress(o.book).cancel(o)}
  async sync(){

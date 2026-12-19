@@ -1,12 +1,42 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {coverage,planFunding,reviewFunding,recheck} from "../web/src/funding.js";
+import {coverage,planFunding,reviewFunding,recheck,maximumFunding,MAX_ALLOWANCE} from "../web/src/funding.js";
 import {referencePools,feeEstimates} from "../web/src/fee-values.js";
 import {TOKENS,buildTerms,amountOf} from "../web/src/domain.js";
 import {Desk} from "../web/src/demo.js";
 const {WQKI,USDT,LUC,CCT}=TOKENS;
 const pending={maker:"A",tokenIn:WQKI.address,tokenOut:USDT.address,deadline:100,amountIn:900n,remaining:20n};
 const funds=(allowance=20n,balance=100n)=>coverage([pending],"A",WQKI.address,90,balance,allowance);
+test("maximum is uint256, not the current balance, and is unnecessary when already covered",()=>{
+ const f={...funds(0n),book:"live"};
+ assert.equal(MAX_ALLOWANCE,BigInt("0x"+"f".repeat(64)));
+ const p=maximumFunding(f,80n);
+ assert.deepEqual(p.steps,[MAX_ALLOWANCE]);
+ assert.equal(p.required,100n);
+ assert.throws(()=>maximumFunding(f,81n),/余额不足/);
+ assert.throws(()=>maximumFunding(f,0n),/新挂单/);
+ assert.throws(()=>maximumFunding(funds(),20n),/授权合约/);
+ assert.equal(planFunding(f).target,20n);
+ for(const allowance of [100n,MAX_ALLOWANCE-1n,MAX_ALLOWANCE]){
+  const covered={...f,allowance};
+  assert.deepEqual(maximumFunding(covered,80n).steps,[]);
+  assert.deepEqual(recheck(covered,p).steps,[]);
+ }
+});
+test("a maximum approval is rechecked after zeroing and remains bound to the user, token and book",()=>{
+ const f={...funds(),book:"live"},m=maximumFunding(f,30n);
+ assert.deepEqual(m.steps,[0n,MAX_ALLOWANCE]);
+ const cleared={...f,allowance:0n};
+ assert.deepEqual(recheck(cleared,m,true).steps,[MAX_ALLOWANCE]);
+ assert.throws(()=>recheck(f,m,true),/清零/);
+ assert.throws(()=>recheck({...cleared,book:"other"},m),/合约/);
+ assert.throws(()=>recheck({...cleared,owner:"other"},m),/钱包/);
+ assert.throws(()=>recheck({...cleared,token:USDT.address},m),/币种/);
+ assert.throws(()=>recheck({...cleared,reserved:25n},m),/新增/);
+ assert.throws(()=>recheck({...cleared,balance:40n},m),/余额不足/);
+ assert.throws(()=>recheck(cleared,{...m,target:55n}),/最大授权/);
+ assert.equal(recheck(cleared,planFunding(f,30n),true).target,50n);
+});
 test("reserves just the maker's active remainder across all buy tokens, including the deadline block",()=>{
  const all=[pending,{...pending,tokenOut:CCT.address,remaining:30n},{...pending,deadline:89},{...pending,deadline:90,remaining:1n},
   {...pending,cancelled:true},{...pending,maker:"B"},{...pending,tokenIn:LUC.address},{...pending,remaining:0n}];
