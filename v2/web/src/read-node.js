@@ -11,7 +11,7 @@ export const rpcNodes=Object.freeze([
 ].map(Object.freeze));
 export const defaultRpcNode="qkirpc1";
 const resolve=id=>rpcNodes.find(n=>n.id===id);
-const allow=new Set(["eth_blockNumber","eth_getBlockByNumber","eth_chainId","eth_getCode","eth_call","eth_getLogs"]);
+const allow=new Set(["eth_blockNumber","eth_getBlockByNumber","eth_chainId","eth_getCode","eth_call","eth_getLogs","eth_syncing"]);
 let seq=0;
 const isQuantity=x=>typeof x==="string"&&/^0x(?:0|[1-9a-f][0-9a-f]*)$/i.test(x);
 const isHash=x=>typeof x==="string"&&/^0x[0-9a-f]{64}$/i.test(x);
@@ -51,7 +51,7 @@ export function makePublicRpc(id=defaultRpcNode,fetcher=(...args)=>fetch(...args
    throw err;
   }finally{clearTimeout(timeout)}
  }
- let current=null,inflight=null;
+ let current=null,inflight=null,highest=0n;
  async function probe(fresh=false){
   if(inflight)return inflight;
   if(!fresh&&current&&Date.now()-current.checked<15000)return current;
@@ -63,8 +63,20 @@ export function makePublicRpc(id=defaultRpcNode,fetcher=(...args)=>fetch(...args
    if(!isQuantity(chain.result)||BigInt(chain.result)!==CHAIN_ID)throw Error("节点不是 QKI 主网");
    if(!isQuantity(block?.number)||!isQuantity(block.timestamp)||!isHash(block.hash))throw Error("节点区块格式异常");
    const age=Date.now()/1000-Number(BigInt(block.timestamp));
-   if(age>180||age< -90)throw Error("节点区块时间异常或落后");
-   return current={latency:Math.max(1,Math.round(performance.now()-started)),block,checked:Date.now()};
+   if(age< -90||!BigInt(block.timestamp))throw Error("区块时间异常");
+   const height=BigInt(block.number);
+   if(height<highest)throw Error("节点高度回退");
+   // A quiet QKI chain may keep the same head. Only use an older header
+   // for read-only display after checking the selected RPC again.
+   const waiting=age>180;
+   if(waiting){
+    const [sync,number,again]=await send([["eth_syncing"],["eth_blockNumber"],["eth_getBlockByNumber",block.number,false]],true,7500);
+    if(sync.result!==false)throw Error(sync.result?"节点同步中":"无法核实节点状态");
+    if(!isQuantity(number.result)||BigInt(number.result)!==height||again.result?.hash!==block.hash||
+       again.result?.number!==block.number||again.result?.timestamp!==block.timestamp)throw Error("区块有变化，请刷新");
+   }
+   highest=height;
+   return current={latency:Math.max(1,Math.round(performance.now()-started)),block,waiting,checked:Date.now()};
   })().finally(()=>{inflight=null});
   return inflight;
  }
@@ -84,5 +96,5 @@ export function makePublicRpc(id=defaultRpcNode,fetcher=(...args)=>fetch(...args
   if(reply.result==null)throw Error("节点未返回数据");
   return reply.result;
  }
- return {id,probe,read,batch};
+ return {id,probe,read,batch,get tip(){return current?.block}};
 }

@@ -23,8 +23,15 @@ const num=(n,t)=>esc(compact(quantity(n,t)));
 const badge=o=>'<span class="badge '+o.status+'">'+labels[o.status]+'</span>';
 const line=(name,value)=>'<div class="line"><span>'+esc(name)+'</span><b>'+esc(value)+'</b></div>';
 const requested=new URLSearchParams(location.search).get("book");
-const book=books.find(b=>b.id===requested)??books[0],{manifest,abi}=book;
-$("bookTabs").replaceChildren(...books.map(b=>{
+// Public stats omit the retired CCT book. Personal order management and
+// historical reward claims still resolve their original contract.
+const publicBooks=books.filter(b=>b.id!=="cct");
+const book=publicBooks.find(b=>b.id===requested)??publicBooks[0],{manifest,abi}=book;
+if(requested==="cct"){
+ const url=new URL(location.href);url.searchParams.delete("book");
+ try{history.replaceState(history.state,"",url)}catch{}
+}
+$("bookTabs").replaceChildren(...publicBooks.map(b=>{
  const a=document.createElement("a");
  a.href="?book="+encodeURIComponent(b.id);a.textContent=b.label;
  if(b===book)a.setAttribute("aria-current","page");
@@ -158,7 +165,7 @@ async function refresh(){
   $("dashboard").hidden=false;$("warning").hidden=true;$("loading").hidden=true;
   const stale=Date.now()/1000-snapshot.now>180;
   $("led").className=stale?"warn":"";
-  text("status",(stale?"区块时间较早":"最新区块")+" · "+fmtTime(snapshot.now).slice(5)+" 北京时间");
+  text("status",(stale?"等待新区块":"最新区块")+" · "+fmtTime(snapshot.now).slice(5)+" 北京时间");
   text("height","#"+snapshot.head);
  }catch{
   $("led").className="warn";$("warning").hidden=false;$("loading").hidden=true;

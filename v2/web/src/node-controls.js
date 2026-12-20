@@ -113,11 +113,15 @@ export function mountNodes(scope,select,status,onChange,canChange=()=>true){
   const target=client,attempt=++serial;
   if(manual||!settled)show("测速中","checking",true);
   try{
-   const {latency}=await target.probe(true);
-   if(attempt===serial)show(latency+" ms",latency>900?"slow":"ok");
+   const {latency,waiting,block}=await target.probe(true);
+   if(attempt===serial){
+    status.title="区块 #"+Number(BigInt(block.number))+" · "+new Date(Number(BigInt(block.timestamp))*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+" 北京时间 · "+latency+" ms";
+    show(waiting?"等待新区块":latency+" ms",waiting||latency>900?"slow":"ok");
+   }
   }catch(e){
    if(attempt===serial){
-    const detail={"节点区块时间异常或落后":"区块落后","节点不是 QKI 主网":"链不匹配","节点响应超时":"连接超时"};
+    status.title="";
+    const detail={"节点高度回退":"高度回退","节点同步中":"正在同步","区块时间异常":"时间异常","节点不是 QKI 主网":"链不匹配","节点响应超时":"连接超时"};
     show(detail[e.message]??"读取失败","error");
    }
   }finally{if(attempt===serial)settled=true}

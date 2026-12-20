@@ -100,6 +100,7 @@ function ticketDirection(){
  }
 }
 let marketNode,historyNode;
+const waitingForBlock=()=>!demo&&market?.asOf!=null&&now()-market.asOf>180;
 function renderPrice(failed=false){chart.update(market,from,to,failed,marketNode?.client.id)}
 if(!demo){
  $("marketNodeBar").hidden=$("historyNodeBar").hidden=false;
@@ -152,13 +153,15 @@ function paintPreview(q,error=""){
  if(q)$("pricing").innerHTML=quoteView(q,{open:expandedQuote});
  else $("pricing").innerHTML=(spot?'<div class="poolOnly">'+spot+(!error&&!$("amount").value.trim()?'<small>填写数量后对比未扣费均价和预计净价。'+(!demo&&!desk.account&&from.address===TOKENS.CCT.address?"卖出 CCT 需连接钱包读取税率。":"")+'</small>':'')+'</div>':'')+
   (error?'<div class="estimateNote caution">'+escape(error)+'</div>':"");
- const ready=q?.lots[0]?.out>0n && !q.extra && !q.unknown && !q.unavailable && Number(q.lots[0].netPrice)>0;
+ const waiting=waitingForBlock();
+ const ready=!waiting&&q?.lots[0]?.out>0n && !q.extra && !q.unknown && !q.unavailable && Number(q.lots[0].netPrice)>0;
  $("atMarket").disabled=loading||!ready;
  for(const b of $("offsets").querySelectorAll("button"))b.disabled=$("atMarket").disabled;
  const blocked=q?.extra && q.lots.every(l=>l.input.extra||l.output?.extra);
  if(blocked)txt("submit","当前转账方式不兼容");
  else txt("submit",loading?"处理中…":!desk.account?"连接钱包":demo?"模拟挂单":"检查并挂单");
- $("submit").disabled=loading||!!(desk.account&&(!terms||!$("formError").hidden||!market||blocked||quotePending));
+ if(waiting&&desk.account&&!loading)txt("submit","等待新区块");
+ $("submit").disabled=loading||!!(desk.account&&(waiting||!terms||!$("formError").hidden||!market||blocked||quotePending));
 }
 function scheduleQuote(amount){
  const id=++quoteVersion;
@@ -374,6 +377,13 @@ async function refreshMarket(){
  const [p,b]=await Promise.allSettled([desk.market(a,z),desk.account?desk.funding(a,z):null]);
  if(key!==queue)return;
  market=p.status==="fulfilled"?p.value:null;funding=b.status==="fulfilled"?b.value:null;
+ if(market&&!demo){
+  const tip=market.source?.tip;
+  if(tip?.number===market.block)market.asOf=Number(BigInt(tip.timestamp));
+  else market=null;
+ }
+ $("waitingNote").hidden=!waitingForBlock();
+ if(waitingForBlock())txt("waitingNote","最近区块 #"+Number(BigInt(market.block))+" · "+new Date(market.asOf*1000).toLocaleTimeString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false})+" 北京时间。当前只展示该区块的报价，新区块出现后自动刷新。");
  balance=funding?.free??null;
  feeMarkets=null;
  if(market&&!quoteAsset({from:a,to:z})){
@@ -382,7 +392,7 @@ async function refreshMarket(){
    if(key===queue){feeMarkets=pools;renderFunding()}
   });
  }
- if(!market)log(/Failed to fetch|Load failed|NetworkError/i.test(p.reason?.message??"")?"暂时无法读取行情，请检查网络或切换行情节点":p.reason?.message||"无直连交易池");
+ if(!market)log(p.status==="fulfilled"?"节点正在更新，请稍后刷新行情":/Failed to fetch|Load failed|NetworkError/i.test(p.reason?.message??"")?"暂时无法读取行情，请检查网络或切换行情节点":p.reason?.message||"无直连交易池");
  if(b.status==="rejected")log("余额查询失败，请检查网络");
  renderPrice(p.status==="rejected");update();
 }
@@ -533,6 +543,7 @@ function summary(o){
 }
 function submit(){
  if(!desk.account)return busy(connect);
+ if(waitingForBlock()){log("等待新区块，暂不使用旧报价挂单");return}
  if(!terms || loading || !market || quotePending || $("submit").disabled)return;
  const o={...terms,from,to},{duration,label:durationLabel,until}=renderExpiry();
  const current=selection;
@@ -547,6 +558,7 @@ function submit(){
  reviewOrder(o,confirm);
  confirm.onclick=()=>busy(async()=>{
   if(!confirm.plan||confirm.disabled)return;
+  if(waitingForBlock())throw Error("等待新区块，请关闭后刷新报价再确认");
   if(current!==selection)throw Error("交易对已更改，请重新检查");
   close();
   const {from:a,to:b,...data}=o;
@@ -661,6 +673,7 @@ for(const id of ["sideBuy","sideSell"])$(id).onclick=()=>safe(()=>{
 $("swap").onclick=()=>safe(()=>changePair(to,from));
 $("submit").onclick=submit;
 const fillLimit=offset=>safe(()=>{
+ if(waitingForBlock())return log("请等待新区块后再使用参考净价");
  if(quotePending||!market||!preview||$("atMarket").disabled||preview.market!==market)return;
  const raw=preview.lots[0].netPrice;
  const price=offset?priceOffset(raw,offset,pricePair(from,to).buy):raw;
