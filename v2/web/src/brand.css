@@ -1,0 +1,7 @@
+
+header .brand{display:inline-flex;align-items:center;gap:7px;flex:none;font:800 25px/1 "Segoe UI",Arial,sans-serif;letter-spacing:-1.25px;color:#f4f8ff;text-decoration:none}
+header .brand>span>span{font-weight:600;letter-spacing:-1.18px;color:#e5f3ff}
+.brand img{display:block;width:39px;height:39px}
+@media(max-width:900px){header .brand{font-size:21px;gap:5px}.brand img{width:33px;height:33px}}
+@media(max-width:370px){header .brand{font-size:19px;gap:3px}.brand img{width:29px;height:29px}}
+

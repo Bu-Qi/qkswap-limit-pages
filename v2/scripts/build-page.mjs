@@ -54,13 +54,18 @@ if(mode==="--test-build"){
  console.log("Wallet adapter compiled in memory only");
  process.exit(0);
 }
-let html=readFileSync(resolve(base,"src/index.html"),"utf8");
+const logo="data:image/svg+xml;base64,"+readFileSync(resolve(base,"src/mark.svg")).toString("base64");
+const branded=file=>readFileSync(resolve(base,"src",file),"utf8")
+ .replace("<!-- ICON -->",'<link rel="icon" type="image/svg+xml" href="'+logo+'">')
+ .replace("<!-- BRAND -->",'<img width="40" height="40" alt="" src="'+logo+'"><span>QK<span>Swap</span></span>');
+const brandStyles=readFileSync(resolve(base,"src/brand.css"),"utf8");
+let html=branded("index.html");
 if(!demo){
  html=html.replace("<!-- STATS NAV -->",'<a href="./stats/">挂单统计</a>')
   .replace("<!-- STATS MOBILE -->",'<a href="./stats/" class="statsLink"><svg><use href="#chartMark"/></svg>挂单统计</a>');
 }
 const nodeStyles=demo?"":readFileSync(resolve(base,"src/node-controls.css"),"utf8");
-const css=readFileSync(resolve(base,"src/styles.css"),"utf8")+nodeStyles;
+const css=readFileSync(resolve(base,"src/styles.css"),"utf8")+nodeStyles+brandStyles+readFileSync(resolve(base,"src/trading.css"),"utf8");
 if(demo){
  if(/eth_sendTransaction|eth_requestAccounts|window\.ethereum|eth_sign|personal_sign/.test(code))throw Error("Unsafe preview");
  html=html.replace("<title>QKSwap","<title>模拟预览 · QKSwap").replace("<head>",'<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; connect-src \'none\'; base-uri \'none\'; form-action \'none\'">');
@@ -92,9 +97,9 @@ if(!demo){
   if(u.protocol!=="https:"||u.origin!==n.url)throw Error("Unexpected RPC origin");
   return u.origin;
  });
- const source=readFileSync(resolve(base,"src/stats.html"),"utf8")
+ const source=branded("stats.html")
   .replace("connect-src 'none';","connect-src "+origins.join(" ")+";");
- const style=readFileSync(resolve(base,"src/stats.css"),"utf8")+nodeStyles;
+ const style=readFileSync(resolve(base,"src/stats.css"),"utf8")+nodeStyles+brandStyles;
  mkdirSync(resolve(dir,"stats"),{recursive:true});
  writeFileSync(resolve(dir,"stats/index.html"),source.replace("<!-- STYLES -->",()=>"<style>"+style+"</style>").replace("<!-- SCRIPT -->",()=>"<script>"+js+"</script>"));
  console.log("Public order dashboard",resolve(dir,"stats"));

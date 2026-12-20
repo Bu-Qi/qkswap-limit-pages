@@ -2,6 +2,8 @@ import wqIcon from "../icons/wqki.png";
 import cctIcon from "../icons/cct.png";
 import lucIcon from "../icons/luc.jpg";
 import {Desk,demo,demoRef} from "build:desk";
+import {fillTracker,setupChime} from "./fill-audio.js";
+import {expiryInfo,timeLeft,priceOffset,pairOptions,samePair} from "./ticket.js";
 import {TOKENS,buildTerms,units,ceil,fees,amountOf,percent,priceOf,unitPrice,chartPrice,pricePair,readablePrice,short,addressOf,ZERO,unexpired,TREASURY,EXPLORER} from "./domain.js";
 import {createChart} from "./chart.js";
 import {mountNodes} from "./node-controls.js";
@@ -37,6 +39,17 @@ const quoteAsset=o=>{
 let ref=new URLSearchParams(location.search).get("ref")??(demo?demoRef:"");
 let timer,queue=0;
 const log=message=>{txt("toast",message);$("toast").hidden=false;clearTimeout(timer);timer=setTimeout(()=>$("toast").hidden=true,4500)};
+const ring=setupChime($("sound"),log),newFills=fillTracker();
+const expiry=()=>expiryInfo($("expiry").querySelector("input:checked")?.value,now());
+function renderExpiry(){
+ const info=expiry();
+ txt("expiryHint","预计 "+info.until+" 到期 · 北京时间");
+ return info;
+}
+$("expiry").addEventListener("change",renderExpiry);
+renderExpiry();
+setInterval(()=>{if(!$("modal").open)renderExpiry()},15000);
+$("modal").addEventListener("close",renderExpiry);
 function modal(title,html){
  txt("modalTitle",title);$("body").innerHTML=html+'<div class="error" id="dialogError" role="alert"></div>';
  if(!$("modal").open)$("modal").showModal();
@@ -74,6 +87,18 @@ function renderPair(){
  $("unit").classList.toggle("usdtUnit",buy||sell);
 }
 const chart=createChart(desk,demo,()=>safe(refreshMarket));
+function ticketDirection(){
+ const {buy,sell}=pricePair(from,to);
+ $("sides").hidden=!buy&&!sell;
+ $("sideBuy").setAttribute("aria-pressed",String(buy));
+ $("sideSell").setAttribute("aria-pressed",String(sell));
+ $("swap").hidden=buy||sell;
+ for(const button of $("offsets").querySelectorAll("button")){
+  const delta=button.dataset.offset+"%";
+  button.textContent=(buy?"−":"+")+delta;
+  button.title="按整笔参考净价"+(buy?"下调":"上调")+delta;
+ }
+}
 let marketNode,historyNode;
 function renderPrice(failed=false){chart.update(market,from,to,failed,marketNode?.client.id)}
 if(!demo){
@@ -118,14 +143,18 @@ function paintPreview(q,error=""){
  if(expander)expandedQuote=expander.open;
  $("pricing").removeAttribute("aria-busy");
  preview=q;quoteError=error;
- chart.setTrigger(Number(q?.lots.at(-1)?.trigger||0),pricePair(from,to).buy);
+ const lot=q?.lots.at(-1);
+ const target=lot?.limitPool;
+ const implied=target&&!target.variable&&!target.partialTax?target.price:null;
+ chart.setTrigger(Number(lot?.trigger||implied||0),pricePair(from,to).buy);
  const spot=!q?cctSpotLine(market,from,to):"";
  $("pricing").hidden=!q&&!error&&!spot;
  if(q)$("pricing").innerHTML=quoteView(q,{open:expandedQuote});
  else $("pricing").innerHTML=(spot?'<div class="poolOnly">'+spot+(!error&&!$("amount").value.trim()?'<small>填写数量后对比未扣费均价和预计净价。'+(!demo&&!desk.account&&from.address===TOKENS.CCT.address?"卖出 CCT 需连接钱包读取税率。":"")+'</small>':'')+'</div>':'')+
   (error?'<div class="estimateNote caution">'+escape(error)+'</div>':"");
- const ready=q?.lots[0]?.out>0n && !q.extra && Number(q.lots[0].netPrice)>0;
+ const ready=q?.lots[0]?.out>0n && !q.extra && !q.unknown && !q.unavailable && Number(q.lots[0].netPrice)>0;
  $("atMarket").disabled=loading||!ready;
+ for(const b of $("offsets").querySelectorAll("button"))b.disabled=$("atMarket").disabled;
  const blocked=q?.extra && q.lots.every(l=>l.input.extra||l.output?.extra);
  if(blocked)txt("submit","当前转账方式不兼容");
  else txt("submit",loading?"处理中…":!desk.account?"连接钱包":demo?"模拟挂单":"检查并挂单");
@@ -146,6 +175,7 @@ function scheduleQuote(amount){
  if(preview&&key===priorDraft){
   $("pricing").setAttribute("aria-busy","true");
   $("submit").disabled=$("atMarket").disabled=true;
+  for(const b of $("offsets").querySelectorAll("button"))b.disabled=true;
  }else paintPreview(null,delayed?"正在读取本区块税费…":"");
  priorDraft=key;
  const calc=async()=>{
@@ -302,6 +332,10 @@ async function reviewOrder(o,button){
 
 function update(){
  const a=$("amount").value.trim(),p=$("price").value.trim();
+ $("price").classList.toggle("longPrice",p.length>12);
+ $("amount").classList.toggle("longPrice",a.length>10);
+ $("priceCaption").hidden=p.length<=19;
+ txt("exactPrice",p);
  const split=$("split").checked;
  $("parts").hidden=!split;
  txt("refText",ref?(demo&&ref===demoRef?"示例邀请人":short(ref)):"未填写");
@@ -348,12 +382,12 @@ async function refreshMarket(){
    if(key===queue){feeMarkets=pools;renderFunding()}
   });
  }
- if(!market)log(p.reason?.message||"无直连交易池");
+ if(!market)log(/Failed to fetch|Load failed|NetworkError/i.test(p.reason?.message??"")?"暂时无法读取行情，请检查网络或切换行情节点":p.reason?.message||"无直连交易池");
  if(b.status==="rejected")log("余额查询失败，请检查网络");
  renderPrice(p.status==="rejected");update();
 }
 async function refreshOrders(){
- historyNode?.measure();await desk.sync();renderOrders();
+ historyNode?.measure();await desk.sync();checkFills();renderOrders();
 }
 async function refresh(){
  await Promise.all([refreshMarket(),refreshOrders()]);
@@ -363,13 +397,37 @@ async function changePair(a,b){
  if(!demo)requireSettlement(a.address,b.address);
  selection++;from=a;to=b;market=null;balance=null;funding=null;feeMarkets=null;
  $("price").value="";$("amount").value="";
- renderPair();renderPrice();update();
+ renderPair();ticketDirection();renderPrice();renderOrders();update();
  await refreshMarket();
  if(market && demo){
   const spot=chartPrice(market,from,to);
   $("price").value=String(Number((pricePair(from,to).buy?spot/1.01296:spot*1.01296).toPrecision(5)));
   $("amount").value=from===TOKENS.USDT?"25":"1000";update();
  }
+}
+function pairPicker(){
+ const options=pairOptions(desk.tokens);
+ modal("切换交易对",'<input id="pairSearch" class="field" type="search" autocomplete="off" placeholder="搜索代币名称或合约地址" aria-label="搜索交易对"><div class="markets">'+
+  options.map(({base,quote},i)=>{
+   const current=samePair(from,to,base,quote);
+   return '<button class="marketChoice" data-market="'+i+'" aria-pressed="'+current+'"><span>'+coin(base)+coin(quote)+'</span><span>'+escape(base.symbol)+' <em>/ '+escape(quote.symbol)+'</em><small>'+escape(short(base.address))+'</small></span>'+(current?'<b>当前</b>':icon("chevron"))+'</button>';
+  }).join("")+'</div><p id="noPair" hidden>没有匹配的交易对</p>'+
+  (demo?'':'<p>自定义代币可在挂单区点选卖出或到账币种，再输入合约地址。</p>'));
+ const buttons=[...$("body").querySelectorAll("[data-market]")];
+ $("pairSearch").oninput=()=>{
+  const term=$("pairSearch").value.replace(/\s/g,"").toLowerCase();
+  buttons.forEach((btn,i)=>{
+   const {base,quote}=options[i];
+   btn.hidden=![base.symbol+"/"+quote.symbol,base.address,quote.address].some(k=>k.toLowerCase().includes(term));
+  });
+  $("noPair").hidden=buttons.some(b=>!b.hidden);
+ };
+ buttons.forEach((btn,i)=>btn.onclick=()=>safe(async()=>{
+  const {base,quote}=options[i];close();
+  if(samePair(from,to,base,quote))return;
+  if(pricePair(from,to).buy&&pricePair(quote,base).buy)await changePair(quote,base);
+  else await changePair(base,quote);
+ }));
 }
 function picker(selling){
  const tokens=desk.tokens;
@@ -476,11 +534,12 @@ function summary(o){
 function submit(){
  if(!desk.account)return busy(connect);
  if(!terms || loading || !market || quotePending || $("submit").disabled)return;
- const o={...terms,from,to},duration=+$("expiry").value;
+ const o={...terms,from,to},{duration,label:durationLabel,until}=renderExpiry();
  const current=selection;
  modal("确认"+(demo?"模拟":"限价")+"挂单",priceRow(o,$("price").value.trim())+summary(o)+feeReferences(o)+
   (preview?quoteView(preview):'<div class="estimateNote caution">'+escape(quoteError||"无法估算税费，请自行核实")+'</div>')+
-  row("有效期",$("expiry").selectedOptions[0].textContent)+
+  row("有效期",durationLabel)+row("预计到期（北京时间）",until)+
+  (demo?"":'<p>实际到期时间以提交挂单时的链上时间为准。</p>')+
   (o.referrer!==ZERO?row("邀请人",o.referrer):"")+
   (demo?'<p>只使用模拟余额。达标后会直接模拟成交，未达标的部分将保留。</p>':row("合约",contractFor(o.from,o.to))+row("卖出代币",from.address)+row("买入代币",to.address)+'<p>请核对代币、授权上限和钱包显示的 Gas。撤单后如需清除授权，请在钱包单独操作。</p>')+
   reviewBox(o)+btn("confirmOrder","正在核对授权…"));
@@ -521,7 +580,7 @@ function detail(o){
   const refreshButton=$("reloadQuote");
   refreshButton.disabled=true;
   try{
-   await desk.sync();renderOrders();
+   await desk.sync();checkFills();renderOrders();
    if(!refreshButton.isConnected || !$("modal").open)return;
    const next=desk.orders.find(x=>x.id===o.id&&x.book===o.book);
    if(!next)throw Error("订单暂未同步，请稍后刷新");
@@ -536,11 +595,18 @@ function cancel(o){
  $("confirmCancel").onclick=()=>busy(async()=>{close();await desk.cancel(o);log("已撤销剩余挂单");txt("result","剩余委托已撤销。");await refresh()});
 }
 function opens(){return desk.orders.filter(o=>unexpired(o,now()))}
+function checkFills(){
+ const added=newFills(desk);
+ if(added){ring();if(!demo)log("发现 "+added+" 笔新成交，可在成交明细中查看")}
+}
 function renderOrders(){
  const open=opens();txt("count",open.length);txt("mobCount",open.length);$("mobCount").hidden=open.length===0;
  for(const b of document.querySelectorAll("[data-tab]"))b.classList.toggle("chosen",b.dataset.tab===tab);
  const isFill=tab==="fills";
- const rows=isFill?desk.orders.flatMap(o=>o.fills.map(f=>({o,f})).reverse()):(tab==="open"?open:desk.orders.filter(o=>!open.includes(o))).map(o=>({o}));
+ const all=isFill?desk.orders.flatMap(o=>o.fills.map(f=>({o,f})).reverse()):(tab==="open"?open:desk.orders.filter(o=>!open.includes(o))).map(o=>({o}));
+ const rows=$("onlyPair").checked?all.filter(({o})=>samePair(o.from,o.to,from,to)):all;
+ $("pairFilter").hidden=!desk.account||(!all.length&&!$("onlyPair").checked);
+ txt("filterText",$("onlyPair").checked?$("pairTitle").textContent+" · "+rows.length+" 笔":"共 "+all.length+" 笔");
  const headings=isFill?["交易对","卖出数量","实际到账","服务费",""]:["交易对 / 数量","净限价","成交进度","状态",""];
  let html='<div class="listRow listHead">'+headings.map(s=>'<span>'+s+'</span>').join("")+'</div>';
  rows.forEach(({o,f},i)=>{
@@ -555,6 +621,14 @@ function renderOrders(){
  });
  $("list").innerHTML=(desk.syncWarning?'<div class="estimateNote caution">'+escape(desk.syncWarning)+'订单暂不可读；请刷新，不要重复挂单。</div>':"")+(rows.length?html:'<div class="empty">'+(!desk.account?"连接钱包后查看委托":isFill?"暂无成交明细":tab==="open"?"当前没有待成交挂单":"暂无历史订单")+'</div>');
  for(const e of $("list").querySelectorAll("[data-info]"))e.onclick=()=>detail(rows[+e.dataset.info].o);
+ if(!rows.length&&all.length)$("list").querySelector(".empty").textContent="该交易对暂无记录，取消筛选可查看全部";
+ for(const e of $("list").querySelectorAll("[data-cancel]")){
+  const order=rows[+e.dataset.cancel].o;
+  const hint=document.createElement("small");
+  hint.className="ttl";hint.textContent=timeLeft(order.deadline-now());
+  hint.title=new Date(order.deadline*1000).toLocaleString("zh-CN");
+  e.parentElement.previousElementSibling.append(hint);
+ }
  for(const e of $("list").querySelectorAll("[data-cancel]"))e.onclick=()=>cancel(rows[+e.dataset.cancel].o);
  if(demo){
   txt("scenarioLabel",open.length?open[0].id+" · 剩余 "+shortVal(open[0].remaining,open[0].from)+" "+open[0].from.symbol:"暂无挂单");
@@ -578,15 +652,23 @@ $("tradeNav").onclick=()=>$("orderPanel").scrollIntoView({block:"nearest",behavi
 $("refButton").onclick=referral;
 $("feeToggle").onclick=()=>{const details=$("feeDetails");details.hidden=!details.hidden;$("feeToggle").setAttribute("aria-expanded",String(!details.hidden));renderFunding()};
 $("reset").onclick=()=>{modal("重置模拟环境","<p>恢复初始挂单和虚拟余额，清除本次预览的模拟交易记录。</p>"+btn("doReset","重置模拟数据"));$("doReset").onclick=()=>{close();location.reload()}};
-$("sellToken").onclick=$("tokenTitle").onclick=()=>picker(true);$("buyToken").onclick=()=>picker(false);
+$("tokenTitle").onclick=pairPicker;
+$("sellToken").onclick=()=>picker(true);$("buyToken").onclick=()=>picker(false);
+$("onlyPair").onchange=renderOrders;
+for(const id of ["sideBuy","sideSell"])$(id).onclick=()=>safe(()=>{
+ if($(id).getAttribute("aria-pressed")!=="true")return changePair(to,from);
+});
 $("swap").onclick=()=>safe(()=>changePair(to,from));
 $("submit").onclick=submit;
-$("atMarket").onclick=()=>safe(()=>{
+const fillLimit=offset=>safe(()=>{
  if(quotePending||!market||!preview||$("atMarket").disabled||preview.market!==market)return;
- const price=preview.lots[0].netPrice;
+ const raw=preview.lots[0].netPrice;
+ const price=offset?priceOffset(raw,offset,pricePair(from,to).buy):raw;
  if(!price || price.length>58 || Number(price)<=0)throw Error("数量或精度超出范围，无法使用参考净价");
  $("price").value=price;update();
 });
+$("atMarket").onclick=()=>fillLimit(0);
+for(const b of $("offsets").querySelectorAll("button"))b.onclick=()=>fillLimit(Number(b.dataset.offset));
 const pct=value=>{if(balance!==null){$("amount").value=units(balance*BigInt(value)/100n,from.decimals);update()}};
 $("max").onclick=()=>pct(100);$("pct").onclick=e=>{if(e.target.dataset.percent)pct(e.target.dataset.percent)};
 for(const id of ["amount","price","split","parts"])$(id).oninput=update;
@@ -598,7 +680,7 @@ if(demo){
  setInterval(renderOrders,15000);
 }else{
  $("notice").hidden=$("lab").hidden=true;
- document.querySelector(".workspace").style.marginTop="22px";
+ document.querySelector(".workspace").style.marginTop="16px";
  txt("networkStatus","QKI 主网 · "+short(desk.contract));txt("accountLabel","连接钱包");
  txt("security","资金留在钱包 · 成交时按限价校验实收");
  $("atMarket").title="按当前整笔预估实收价填写，含服务费、池内费用和已知税费";
@@ -612,4 +694,4 @@ $("goTrade").onclick=()=>{document.body.classList.remove("showOrders");mobileSec
 $("goOrders").onclick=()=>{document.body.classList.add("showOrders");mobileSection(true);window.scrollTo({top:0,behavior:"smooth"});safe(refresh)};
 $("goInvite").onclick=()=>safe(invite);
 if(!demo){$("scanLink").href=EXPLORER+"/address/"+desk.contract+"?tab=contract";$("scanLink").hidden=false}
-renderPair();renderOrders();update();safe(refresh);
+renderPair();ticketDirection();renderOrders();update();safe(refresh);

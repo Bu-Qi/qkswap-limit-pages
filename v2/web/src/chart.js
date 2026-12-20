@@ -59,6 +59,12 @@ export function createChart(desk,demo,refresh){
   visible=bars.slice(Math.max(0,bars.length-offset-count),bars.length-offset);
   const last=visible.at(-1),first=visible[0];
   const ready=!!last&&!!market&&!problem;
+  const unit=from&&to?pricePair(from,to).quote.symbol:"";
+  text("rangeHigh",ready?priceText(Math.max(...visible.map(b=>b.high)),7):"—");
+  text("rangeLow",ready?priceText(Math.min(...visible.map(b=>b.low)),7):"—");
+  text("rangeVolume",ready?volumeText(visible.reduce((n,b)=>n+b.volume,0)):"—");
+  text("rangeSwaps",ready?visible.reduce((n,b)=>n+b.swaps,0).toLocaleString("en-US"):"—");
+  text("rangeUnit",unit);
   $("change").hidden=!ready||!!offset;
   if(ready){
    const delta=(last.close/first.open-1)*100;
@@ -196,7 +202,7 @@ export function createChart(desk,demo,refresh){
   if(i>=bars.length-offset)offset=bars.length-i-1;
   request();
  };
- controls();expand(pref("open")!=="0");
+ controls();expand((pref("open")??(matchMedia("(max-width:900px)").matches?"0":"1"))!=="0");
  new ResizeObserver(request).observe(el);
  return {
   update(m,a,b,failed,sourceId){

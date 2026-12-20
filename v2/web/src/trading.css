@@ -1,0 +1,186 @@
+
+/* Trading desk. Cards, quote readout and touch controls share the same scale. */
+:root{--bg:#090e16;--card:#101821;--pane:#17212e;--line:#243140;--soft:#a0b1c5;--mint:#55e4c2;--red:#ff8295}
+body{background:var(--bg);font-family:"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif}
+header{background:#0e151e;border-bottom:1px solid #202c39}
+.bar{height:68px;gap:19px}
+.bar,main{width:min(1340px,95%)}
+nav button.active{color:var(--mint)}
+.account{border-radius:9px;background:#15322f;padding:10px 16px}
+.network{color:#bbcbd7;font-weight:600}
+.network i{box-shadow:0 0 0 4px #14352f}
+#sound{display:inline-grid;place-items:center;flex:none;min-height:42px;min-width:38px;color:#9eafc1;touch-action:manipulation}
+#sound[aria-pressed=true]{color:#75e9cf}
+#sound svg{width:20px;height:20px}
+#toast{pointer-events:none}
+#sound:hover,#termsHelp:hover{color:var(--fg)}
+.workspace{grid-template-columns:minmax(0,1fr) clamp(375px,32vw,436px);gap:14px;margin-top:16px}
+.notice{padding:12px 0 0;font-size:.8rem}
+.card{background:var(--card);border:1px solid #22303e;border-radius:15px}
+.chartCard:not(.large){padding:20px 23px 15px}
+.chartHeading{justify-content:flex-start;gap:23px}
+.chartHeading .ticker{gap:9px;align-items:center;border-left:1px solid #2a394a;padding-left:22px;min-width:0}
+.chartHeading .ticker strong{font:650 1.6rem/1.15 "Segoe UI",Arial,sans-serif;letter-spacing:-.6px}
+.chartHeading .ticker span{margin-bottom:0;align-self:center;color:var(--soft)}
+.rangeStats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;border-block:1px solid var(--line);margin-top:16px;padding:12px 0;color:var(--soft);font-size:12px}
+.rangeStats>div{padding-inline:16px;border-left:1px solid var(--line);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rangeStats>div:first-child{padding-left:0;border:none}
+.rangeStats>div:last-child{padding-right:0}
+.rangeStats b{display:block;color:#ebf3fe;font:600 16px/1.5 "Segoe UI",Arial,sans-serif;text-overflow:ellipsis;overflow:hidden}
+.rangeStats span{font-size:11px}
+.chartTools{border:0;margin:12px 0;padding:0}
+#barReadout{background:#121d28;border-radius:8px;padding:8px 10px}
+#chart{height:clamp(260px,32vh,425px);margin-top:12px}
+.chartCard.large .rangeStats{display:none}
+#marketNodeBar,#historyNodeBar{margin:8px 0 0}
+#historyNodeBar{padding-inline:20px}
+#historyNodeBar .rpcControl,#marketNodeBar .rpcControl{min-height:34px;border-radius:8px;padding:6px 9px;background:#131e29}
+#pairFilter{padding:8px 22px 0;display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--soft);font-size:.81rem}
+#pairFilter label{min-height:34px;display:flex;align-items:center;gap:7px;cursor:pointer;white-space:nowrap}
+#pairFilter input{accent-color:var(--mint);width:16px;height:16px;margin:0}
+#filterText{overflow-wrap:anywhere;text-align:right}
+#list{padding-inline:22px}
+.listRow small.ttl{font-size:11px;color:var(--soft)}
+.tabs{padding-inline:22px}
+.tabs button{height:52px}
+#refresh{min-width:38px;display:grid;place-items:center}
+#refresh:active{background:var(--pane)}
+.tabs button.chosen{color:var(--mint)}
+.orderPanel{padding:19px 19px 15px}
+.panelTitle{margin:0 0 13px;gap:6px}
+.panelTitle h1{font-size:1.12rem;letter-spacing:0;overflow-wrap:anywhere}
+#termsHelp{white-space:nowrap}
+#sides{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:#0a1119;border:1px solid #1e2b3a;border-radius:11px;margin-bottom:12px}
+#sides button{display:flex;gap:8px;align-items:center;justify-content:center;min-height:37px;border-radius:7px;font-size:15px;font-weight:650;color:#95a7bb;touch-action:manipulation}
+#sides button:not([aria-pressed=true]):hover{background:#162230}
+#sideBuy[aria-pressed=true]{background:#143c36;color:#64edc1;box-shadow:inset 0 0 0 1px #22554a}
+#sideSell[aria-pressed=true]{background:#40212f;color:#ff92a4;box-shadow:inset 0 0 0 1px #5a2e40}
+.orderPanel .box,.orderPanel .limit{background:var(--pane);border:1px solid #273546;padding:10px 13px;border-radius:11px}
+.orderPanel .box:focus-within,.orderPanel .limit:focus-within{border-color:#3db79e}
+.orderPanel .small,.orderPanel .opt,.orderPanel .fee{font-size:.845rem}
+.orderPanel .coinRow{margin-top:5px;min-height:34px}
+.orderPanel .coinRow input,.orderPanel .coinRow output,.orderPanel .priceBox input{font:600 1.51rem/1.23 "Segoe UI",Arial,sans-serif;letter-spacing:-.3px}
+.orderPanel .coinRow output.precise{font-size:1.05rem;overflow-wrap:anywhere}
+.orderPanel .picker{border:1px solid #37475a;background:#253447;border-radius:22px;padding:4px 9px 4px 5px;font-size:.92rem}
+.orderPanel .picker .coin{width:23px;height:23px}
+.presets,#offsets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;align-items:center;margin-top:9px}
+.presets button,#offsets button,#offsets span{font:500 .79rem/1.2 "Segoe UI","Microsoft YaHei",sans-serif;white-space:nowrap}
+.presets button,#offsets button{background:#222f40;border:1px solid #304054;color:#c0cfdf;border-radius:6px;min-height:29px;padding:4px 0}
+#offsets span{color:var(--soft);font-size:.76rem}
+.presets button:enabled:is(:hover,:active),#offsets button:enabled:is(:hover,:active){background:#143731;color:var(--mint);border-color:#27574e}
+.orderPanel .limit{margin:9px 0}
+.orderPanel .priceBox{border:0;background:transparent;padding:0;margin-top:5px;min-height:34px}
+.priceBox span{font-size:.94rem;font-weight:600;color:#c5d2e1;max-width:45%;overflow:hidden;text-overflow:ellipsis}
+#priceUnit{flex:none}
+.orderPanel .priceBox input{flex:1;width:0}
+.orderPanel .coinRow output.precise{white-space:normal;line-height:1.4}
+#tokenTitle>svg{display:block}
+#tokenTitle{min-width:0}
+.orderPanel .coinRow output{min-width:0}
+.orderPanel #amount:focus,.orderPanel #price:focus{text-overflow:clip}
+.orderPanel .priceBox input.longPrice,.orderPanel #amount.longPrice{font-size:1.05rem}
+.orderPanel #priceCaption{font-size:12px;color:var(--soft);margin-top:6px;overflow-wrap:anywhere}
+.orderPanel #priceCaption b{font-weight:550;color:#dce6ef}
+#swap{font-size:.81rem;display:flex;align-items:center;gap:4px;color:var(--mint)}
+#swap svg{width:15px;height:15px}
+.cctPriceHint{margin:7px 2px 10px;padding-left:10px;border-left:2px solid #55e4c2;color:#c1d9e7}
+.orderPanel #pricing .estimate{margin:8px 0;border-radius:10px;background:#101e28}
+.orderPanel .opt{min-height:37px}
+.orderPanel .fee{margin-top:2px;padding:11px 0}
+.orderPanel .splitNote{margin:0 0 3px 25px;color:#9eafc1;font-size:12px}
+#expiry{min-width:0;width:100%;margin:11px 0 5px;border:0;padding:0;color:#c9d5e1;scroll-margin-block:100px}
+#expiry legend{font-size:.85rem;padding:0;display:flex;align-items:center;gap:8px}
+#expiry legend svg{width:17px;color:#a2b5ca}
+.durations{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
+.durations label{display:grid;cursor:pointer;position:relative;min-width:0;isolation:isolate}
+.durations input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer;touch-action:manipulation;z-index:1;scroll-margin-block:100px}
+.durations span{display:grid;place-items:center;min-height:38px;font-size:13px;border-radius:8px;border:1px solid #2b3a49;background:#192431;color:#c1cede;white-space:nowrap}
+.durations input:checked+span{color:#66eac7;background:#143632;border-color:#3fb799;font-weight:650}
+.durations input:focus-visible+span{outline:2px solid #94f4dd;outline-offset:2px}
+#expiryHint{font-size:12px;color:#a3b3c8;margin:6px 0 3px;text-align:right}
+#submit{background:var(--mint);font-size:1rem;min-height:48px;padding:11px;border-radius:10px}
+#submit:enabled:hover{background:#78f2d3}
+.markets{margin-top:8px}
+.marketChoice{display:flex;align-items:center;gap:12px;text-align:left;width:100%;border-bottom:1px solid var(--line);padding:14px 5px}
+.marketChoice>span:first-child{display:flex;align-items:center;flex:none}
+.marketChoice>span+span{font-size:1rem;font-weight:600;overflow-wrap:anywhere}
+.marketChoice em,.marketChoice small{font-weight:400;font-style:normal;color:var(--soft)}
+.marketChoice small{display:block;font-size:.78rem}
+.marketChoice .coin+.coin{margin-left:-9px;outline:2px solid var(--card)}
+.marketChoice b,.marketChoice>svg{margin-left:auto;font-size:.83rem;white-space:nowrap}
+.marketChoice[aria-pressed=true]{color:var(--mint)}
+.marketChoice>svg{transform:rotate(-90deg)}
+@media(min-width:901px) and (max-width:1110px){
+ .bar{gap:10px}nav{margin-left:6px;gap:18px}.subtle span{display:none}
+ .workspace{gap:12px;grid-template-columns:minmax(0,1fr) 364px}
+ .chartCard:not(.large){padding:17px}.chartHeading{gap:10px}.chartHeading .ticker{padding-left:10px;gap:5px}.chartHeading .ticker strong{font-size:1.3rem}
+ .rangeStats>div{padding-inline:6px}.rangeStats b{font-size:.87rem}
+ #list,.tabs,#pairFilter,#historyNodeBar{padding-inline:14px}
+ .listRow{gap:8px}
+}
+@media(max-width:900px){
+ html{scroll-padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+ .bar,main{width:min(100% - 22px,556px)}
+ .bar{height:59px;gap:7px;padding:0}
+ #helpButton,#sound{display:grid;place-items:center;min-height:42px;width:36px;min-width:32px}
+ #tokenTitle{min-height:38px;touch-action:manipulation}
+ #atMarket,#max{min-height:32px;margin-block:-4px}
+ #helpButton span{display:none}
+ .account{font-size:.8rem;gap:5px;padding:8px 11px;min-width:0;white-space:nowrap}
+ #accountLabel{overflow:hidden;text-overflow:ellipsis}
+ .notice{margin:7px 2px 0;padding:0 0 2px;font-size:12px}
+ .workspace{display:flex;flex-direction:column;gap:10px;margin-top:9px!important}
+ .card{width:100%;border-radius:15px}
+ .chartCard:not(.large){padding:12px 14px}
+ .chartHeading{gap:3px 6px}
+ .chartHeading .ticker{padding:0;gap:6px;border:0}
+ .chartHeading .ticker strong{font-size:1.36rem}
+ .chartHeading .ticker span{font-size:12px}
+ #marketNodeBar .rpcControl,#historyNodeBar .rpcControl{width:100%;min-height:37px}
+ #historyNodeBar,#list,#pairFilter,.tabs{padding-inline:13px}
+ .rangeStats{padding:8px 0;margin-top:9px;gap:2px;grid-template-columns:1.2fr 1.2fr 1.15fr .72fr}
+ .rangeStats>div{font-size:11px;padding:0 2px;border:none}
+ .rangeStats b{font-size:12px}
+ #rangeUnit{display:none}
+ .chartCard:not(.expanded) #marketNodeBar .rpcControl{min-height:33px}
+ .chartCard:not(.expanded) #marketNodeBar{margin-top:7px}
+ .chartCard:not(.expanded) .chartHeading{gap:3px 0}
+ #chart{height:clamp(180px,24vh,263px)}
+ #barReadout{padding:5px}
+ .orderPanel{padding:14px}
+ .panelTitle{margin:0 0 10px}
+ #sides{margin-bottom:10px}
+ #sides button{min-height:40px}
+ .orderPanel .box,.orderPanel .limit{padding:9px 11px}
+ .presets button,#offsets button{min-height:34px}
+ .orderPanel .picker,.orderPanel .opt button,.orderPanel .opt select{min-height:40px}
+ #expiry{margin-top:10px}
+ .durations span{min-height:46px}
+ #expiryHint{text-align:left}
+ .orderPanel .fee{padding-block:14px}
+ .orderPanel .opt{min-height:43px}
+ .tabs{gap:12px}
+ .tabs .grow{display:none}
+ #refresh{margin-left:auto;min-width:40px}
+ .viewTools button{width:33px;min-height:34px}
+ .tabs button{font-size:.85rem}
+ #submit,#swap,.picker,.orderActions button,.mobNav button{touch-action:manipulation}
+ #submit{scroll-margin-bottom:110px}
+ #pairFilter label{min-height:42px}
+}
+@media(max-width:370px){
+ .bar,main{width:calc(100% - 16px)}
+ .bar{gap:3px}
+ .tabs{gap:8px;padding-inline:10px}.tabs button{font-size:13px}
+ #refresh{min-width:32px}
+ .orderPanel{padding:12px}
+ .durations span,#offsets span{font-size:12px}
+ .chartHeading .ticker strong{font-size:1.16rem}
+ .rangeStats b{font-size:11px}
+ .account{padding-inline:7px}
+ .pair>svg{width:12px}
+ #orderPanel .picker{min-height:38px}
+ .chartCard:not(.expanded) #expandChart svg:first-child{display:none}
+ .chartCard:not(.expanded) #expandChart{min-width:54px}
+}
+

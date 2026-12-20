@@ -5,11 +5,11 @@
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer">
 <title>QKSwap · 限价交易</title>
+<!-- ICON -->
 <!-- STYLES -->
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
-<symbol id="qmark" viewBox="0 0 40 40"><path fill="currentColor" fill-rule="evenodd" d="M20 2a17.5 17.5 0 1 0 8.9 32.57l-5.24-5.25A10.6 10.6 0 1 1 30 23.17l5.35 5.35A17.5 17.5 0 0 0 20 2Z"/><path d="M18.4 18.6h9.2L39 30v9.2L18.4 18.6Z" fill="currentColor"/></symbol>
 <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
 <symbol id="wallet" viewBox="0 0 24 24"><path d="M21 8v11a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h13v4M3 6a2 2 0 0 0 2 2h16m0 4h-5a2 2 0 0 0 0 4h5"/></symbol>
 <symbol id="user" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0m3-5V9m-3 3h6"/></symbol>
@@ -24,12 +24,17 @@
 <symbol id="ordersMark" viewBox="0 0 24 24"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 8h6m-6 4h4"/></symbol>
 <symbol id="tradeMark" viewBox="0 0 24 24"><path d="M6 3v4m0 10v4m12-18v8m0 6v4"/><rect x="3" y="7" width="6" height="10" rx="1.5"/><rect x="15" y="11" width="6" height="6" rx="1.5"/></symbol>
 <symbol id="giftMark" viewBox="0 0 24 24"><path d="M12 7c-8 0-8-5-5-5 2 0 5 3 5 5 0-2 3-5 5-5 3 0 3 5-5 5zm0 0v15M4 11v10h16V11"/><rect x="2" y="7" width="20" height="5" rx="1"/></symbol>
+<symbol id="soundOn" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a5.5 5.5 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+<symbol id="soundOff" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
+<symbol id="rise" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-9m-6 0h6v6"/></symbol>
+<symbol id="fall" viewBox="0 0 24 24"><path d="m3 7 6 6 4-4 8 9m-6 0h6v-6"/></symbol>
 </defs></svg>
 <header>
  <div class="bar">
-  <a class="brand" href="#" aria-label="QKSwap 首页"><svg><use href="#qmark"/></svg>QKSwap</a>
+  <a class="brand" href="#" aria-label="QKSwap 首页"><!-- BRAND --></a>
   <nav><button class="active" id="tradeNav">限价交易</button><button id="inviteNav">邀请奖励</button><!-- STATS NAV --></nav>
   <div class="grow"></div>
+  <button type="button" id="sound" aria-label="成交提示音" aria-pressed="true"><svg aria-hidden="true"><use href="#soundOn"/></svg></button>
   <button class="subtle" id="helpButton" aria-label="交易说明"><svg><use href="#help"/></svg><span>交易说明</span></button>
   <span class="network"><i></i>QKI</span>
   <button class="account" id="account"><svg><use href="#wallet"/></svg><span id="accountLabel">模拟钱包</span></button>
@@ -52,6 +57,10 @@
     <output id="marketLatency" title="从当前浏览器查询 QKI 主网链 ID 和最新区块的往返时间">—</output>
    </div>
    <div id="plot">
+    <div class="rangeStats" aria-label="图内区间统计">
+     <div>区间最高<b id="rangeHigh">—</b></div><div>区间最低<b id="rangeLow">—</b></div>
+     <div>成交额 <span id="rangeUnit"></span><b id="rangeVolume">—</b></div><div>成交笔数<b id="rangeSwaps">—</b></div>
+    </div>
     <div class="chartTools">
      <div class="spans" id="period" role="group" aria-label="K 线周期">
       <button data-step="300">5分</button><button data-step="900" class="selected">15分</button><button data-step="3600">1小时</button><button data-step="14400">4小时</button>
@@ -77,22 +86,29 @@
   </section>
   <section class="card orderPanel" id="orderPanel">
    <div class="row panelTitle"><h1 id="orderTitle">限价挂单</h1><button class="textButton" id="termsHelp">费用说明<svg><use href="#help"/></svg></button></div>
+   <div id="sides" role="group" aria-label="交易方向">
+    <button id="sideBuy" type="button" aria-pressed="false"><svg><use href="#rise"/></svg>买入</button>
+    <button id="sideSell" type="button" aria-pressed="true"><svg><use href="#fall"/></svg>卖出</button>
+   </div>
    <div class="box sell">
     <div class="row small"><label for="amount" id="amountLabel">卖出数量</label><button id="max">可用 <b id="balance">—</b></button></div>
     <div class="row coinRow"><input id="amount" inputmode="decimal" placeholder="0.00" autocomplete="off" maxlength="64" aria-label="卖出数量"><button class="picker" id="sellToken"></button></div>
     <div class="presets" id="pct"><button data-percent="25">25%</button><button data-percent="50">50%</button><button data-percent="75">75%</button><button data-percent="100">全部</button></div>
    </div>
-   <div class="swapbar"><button id="swap" aria-label="交换卖出和买入代币"><svg><use href="#flip"/></svg></button></div>
-   <div class="box receive">
-    <div class="row small"><span>最低到账</span><span>按钱包实收</span></div>
-    <div class="row coinRow"><output id="receive" for="price amount">—</output><button class="picker" id="buyToken"></button></div>
-   </div>
-   <button id="funding" class="funding" type="button" hidden><span id="reserved"></span><span>授权管理<svg><use href="#chevron"/></svg></span></button>
    <div class="limit">
     <div class="row small"><label for="price" id="priceLabel">限价</label><button id="atMarket">参考净价</button></div>
     <div class="row priceBox"><input id="price" inputmode="decimal" aria-label="限价" autocomplete="off" placeholder="0.00" maxlength="58"><span id="priceUnit"></span></div>
+    <p id="priceCaption" hidden>完整限价 <b id="exactPrice"></b></p>
+    <div id="offsets" aria-label="按整笔参考净价填入" role="group">
+     <span>相对净价</span><button data-offset="1" disabled>+1%</button><button data-offset="3" disabled>+3%</button><button data-offset="5" disabled>+5%</button>
+    </div>
    </div>
    <p id="cctPriceHint" class="cctPriceHint" hidden></p>
+   <div class="box receive">
+    <div class="row small"><span>最低到账</span><button id="swap" type="button" aria-label="交换卖出和买入代币"><svg><use href="#flip"/></svg>反向</button></div>
+    <div class="row coinRow"><output id="receive" for="price amount">—</output><button class="picker" id="buyToken"></button></div>
+   </div>
+   <button id="funding" class="funding" type="button" hidden><span id="reserved"></span><span>授权管理<svg><use href="#chevron"/></svg></span></button>
    <div id="manualRates" class="manualRates" hidden>
     <label id="sellRateBox"><span id="sellRateLabel">卖出税</span><input type="text" id="sellRate" maxlength="5" inputmode="decimal" autocomplete="off" placeholder="未知">%</label>
     <label id="buyRateBox"><span id="buyRateLabel">买入税</span><input type="text" id="buyRate" maxlength="5" inputmode="decimal" autocomplete="off" placeholder="未知">%</label>
@@ -100,7 +116,16 @@
    <div id="pricing" aria-live="polite" aria-atomic="true" hidden></div>
    <div class="row opt"><label for="split"><svg><use href="#bolt"/></svg>自动拆单</label><div class="inline"><select id="parts" aria-label="最多成交笔数"><option value="2">最多 2 笔</option><option value="3">最多 3 笔</option><option value="5" selected>最多 5 笔</option><option value="10">最多 10 笔</option><option value="20">最多 20 笔</option></select><input type="checkbox" role="switch" id="split" checked></div></div>
    <p class="splitNote" id="splitNote"></p>
-   <div class="row opt"><label for="expiry"><svg><use href="#clock"/></svg>有效期</label><select id="expiry"><option value="3600">1 小时</option><option value="86400" selected>24 小时</option><option value="604800">7 天</option><option value="2592000">30 天</option></select></div>
+   <fieldset id="expiry" aria-describedby="expiryHint">
+    <legend><svg><use href="#clock"/></svg>有效期</legend>
+    <div class="durations">
+     <label><input type="radio" name="duration" value="3600"><span>1 小时</span></label>
+     <label><input type="radio" name="duration" value="86400" checked><span>24 小时</span></label>
+     <label><input type="radio" name="duration" value="604800"><span>7 天</span></label>
+     <label><input type="radio" name="duration" value="2592000"><span>30 天</span></label>
+    </div>
+    <div id="expiryHint" aria-live="polite"></div>
+   </fieldset>
    <div class="row opt"><label for="refButton"><svg><use href="#user"/></svg>邀请人</label><button id="refButton"><span id="refText">未填写</span><svg><use href="#chevron"/></svg></button></div>
    <button class="row fee" id="feeToggle" aria-expanded="false"><span>服务费 1% <svg><use href="#chevron"/></svg></span><strong id="feeValue">—</strong></button>
    <div id="feeDetails" hidden></div>
@@ -116,6 +141,7 @@
     <label for="historyNode">订单节点</label><select id="historyNode"></select>
     <output id="historyLatency" title="从当前浏览器查询 QKI 主网链 ID 和最新区块的往返时间">—</output>
    </div>
+   <div id="pairFilter" hidden><label><input id="onlyPair" type="checkbox">仅看当前交易对</label><span id="filterText"></span></div>
    <div id="list"></div>
    <section id="lab" class="lab"><div class="row"><strong><svg><use href="#chartMark"/></svg>模拟行情</strong><span id="scenarioLabel">对最新挂单生效</span></div>
     <div class="scenarios"><button id="testQuote">按现价检查</button><button id="thin">模拟部分成交</button><button id="full">模拟全部达标</button></div>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+ <defs>
+  <linearGradient id="sky" x1="5" y1="31" x2="30" y2="2" gradientUnits="userSpaceOnUse"><stop stop-color="#14aab7"/><stop offset=".55" stop-color="#45ead0"/><stop offset="1" stop-color="#94ffcf"/></linearGradient>
+  <linearGradient id="sea" x1="43" y1="10" x2="12" y2="43" gradientUnits="userSpaceOnUse"><stop stop-color="#4bf5d6"/><stop offset=".5" stop-color="#18c8ca"/><stop offset="1" stop-color="#548afe"/></linearGradient>
+ </defs>
+ <path fill="url(#sky)" d="M4 31V18.7a7 7 0 0 1 3.5-6.06l13-7.5a7 7 0 0 1 7 0L40 12.36l-9.2 5.31-5.55-3.2a2.5 2.5 0 0 0-2.5 0l-8.3 4.79a2.5 2.5 0 0 0-1.25 2.16v4.27Z"/>
+ <path fill="url(#sea)" d="M44 16.2v12.94a7 7 0 0 1-3.5 6.06l-2.26 1.3-7.19-6.41 2.5-1.45a2.5 2.5 0 0 0 1.25-2.16v-4.97L44 16.2ZM6.4 34.24l9.2-5.31 7.15 4.12a2.5 2.5 0 0 0 2.5 0l1.53-.88 7.24 6.45-6.52 3.76a7 7 0 0 1-7 0Z"/>
+ <path fill="url(#sky)" d="m17.9 24.01 10.49-5.99L25 23.56 45.4 42h-10.1L19 27.1a2 2 0 0 1-1.1-3.09Z"/>
+</svg>

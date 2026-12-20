@@ -1,4 +1,4 @@
-import {cctLimitPool} from "./cct-limit.js";
+import {cctLimitPool,quoteBaseForNet} from "./cct-limit.js";
 import {requireSettlement} from "./books.js";
 import {TOKENS,ZERO,fees,quote,ceil,unitPrice} from "./domain.js";
 
@@ -70,8 +70,15 @@ export async function quoteLot(o,m,part,tax) {
  // Never extrapolate a moving tax on the price-setting pair or a settlement
  // that changes that pair. We can still show the estimate at this block.
  const sensitive=input.linked||output.linked||input.settling||output.settling;
- const target=!f.outputFee && !sensitive && f.required && output.bps!=null
-  ? requiredReserve(f.required,credit,rin,output.bps):null;
+ // For fixed-tax quote-output sales, undo the settlement fee before solving
+ // for the displayed reserve. CCT has its own tax-aware pool reference.
+ const fixedOutput=f.outputFee && f.required && o.from.address!==TOKENS.CCT.address &&
+  !input.dynamic&&!output.dynamic&&!input.addIn&&!input.takeOut;
+ const wanted=!f.outputFee?f.required:fixedOutput?
+  quoteBaseForNet(f.required,o.feeCarry??0n,!!o.referrer&&o.referrer!==ZERO):null;
+ const threshold=!sensitive && wanted && output.bps!=null
+  ? requiredReserve(wanted,credit,rin,output.bps):null;
+ const target=threshold&&threshold<(1n<<112n)?threshold:null;
  return {...data,...outputFees,out,netPrice:unitPrice(part,out,o.from,o.to),
   meets:f.required!=null && out>=f.required,
   trigger:target?unitPrice(m.rin,target,o.from,o.to,true):null};
